@@ -217,6 +217,8 @@ class MyCalendarWorkplace(BaseModel):
         description="Тип рабочей точки",
     )]
 
+    model_config = ConfigDict(from_attributes=True)
+
 
 class MyCalendarShift(BaseModel):
     id: Annotated[int, Field(
@@ -245,6 +247,8 @@ class MyCalendarShift(BaseModel):
     )]
 
     workplace: MyCalendarWorkplace
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class EmployeeReportItem(BaseModel):
