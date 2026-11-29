@@ -1,12 +1,15 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy import select, update
 
 from app.shifts.schemas import (
+    MyCalendarResponse,
+    MyCalendarShiftResponse,
     ShiftCreate, 
     ShiftResponse, 
     ShiftUpdate, 
-    CalendarResponse, 
+    CalendarResponse,
+    ShiftsDelete, 
     ShiftsDuplicate,
     ShiftsDuplicateResponse,
     CalendarReportResponse,
@@ -34,6 +37,7 @@ from app.core.excel_report import (
 from app.exceptions import (
     EmployeeNotFoundException,
     ShiftNotFoundException,
+    WorkplaceExistsException,
     WorkplaceNotFoundException,
     InvalidReportPeriodException
 )
@@ -553,6 +557,114 @@ class ShiftServices:
                 f"Смены успешно скопированы на период "
                 f"с {start_date} по {end_date}"
             ),
+        )
+
+    async def delete_shifts(
+        self,
+        delete_data: ShiftsDelete,
+    ) -> int:
+        workplace = await self.db.scalar(
+            select(WorkplaceModel).where(
+                WorkplaceModel.id == delete_data.workplace_id,
+            )
+        )
+
+        if workplace is None:
+            logger.warning(
+                "Массовое удаление смен невозможно: рабочая точка не найдена. "
+                "Workplace ID: %s",
+                delete_data.workplace_id,
+            )
+
+            raise WorkplaceNotFoundException(
+                "Рабочая точка не найдена"
+            )
+
+        if not workplace.is_active:
+            logger.warning(
+                "Массовое удаление смен невозможно: рабочая точка неактивна. "
+                "Workplace ID: %s",
+                delete_data.workplace_id,
+            )
+
+            raise WorkplaceExistsException(
+                "Рабочая точка неактивна"
+            )
+
+        result = await self.db.execute(
+            update(ShiftModel)
+            .where(
+                ShiftModel.workplace_id == delete_data.workplace_id,
+                ShiftModel.id.in_(delete_data.ids_to_delete),
+                ShiftModel.is_active.is_(True),
+            )
+            .values(is_active=False)
+            .returning(ShiftModel.id)
+        )
+
+        deleted_count = len(result.scalars().all())
+
+        await self.db.commit()
+
+        logger.info(
+            "Массовое удаление смен выполнено. "
+            "Workplace ID: %s, удалено смен: %s",
+            delete_data.workplace_id,
+            deleted_count,
+        )
+
+        return deleted_count
+
+    async def get_my_calendar(
+        self,
+        user_id: int,
+        start_date: dt.date,
+        days: int,
+    ) -> MyCalendarResponse:
+        end_date = start_date + dt.timedelta(days=days)
+
+        result = await self.db.execute(
+            select(ShiftModel)
+            .join(
+                EmployeeModel,
+                ShiftModel.employee_id == EmployeeModel.id,
+            )
+            .join(
+                WorkplaceModel,
+                ShiftModel.workplace_id == WorkplaceModel.id,
+            )
+            .options(joinedload(ShiftModel.workplace))
+            .where(
+                EmployeeModel.user_id == user_id,
+                EmployeeModel.is_active.is_(True),
+                WorkplaceModel.is_active.is_(True),
+                ShiftModel.is_active.is_(True),
+                ShiftModel.date >= start_date,
+                ShiftModel.date < end_date,
+            )
+            .order_by(
+                ShiftModel.date,
+                ShiftModel.start_time,
+            )
+        )
+
+        shifts = result.scalars().all()
+
+        logger.info(
+            "Личный календарь пользователя %s получен. "
+            "Период: %s — %s. Количество смен: %s",
+            user_id,
+            start_date,
+            end_date - dt.timedelta(days=1),
+            len(shifts),
+        )
+
+
+        return MyCalendarResponse(
+            shifts=[
+                MyCalendarShiftResponse.model_validate(shift)
+                for shift in shifts
+            ]
         )
 
 

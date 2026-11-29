@@ -164,6 +164,18 @@ class ShiftsDuplicate(BaseModel):
     )
 
 
+class ShiftsDelete(BaseModel):
+    workplace_id: Annotated[int, Field(
+        description='Id рабочей точки',
+        ge=1,
+    )]
+
+    ids_to_delete: Annotated[list[Annotated[int, Field(ge=1)]], Field(
+        description="Массив идентификаторов смен для мягкого удаления",
+        min_length=1,
+        max_length=1000,
+    )]
+
 class ShiftsDuplicateResponse(BaseModel):
     count_duplicated_shifts_created: Annotated[int, Field(
         ge=0,
@@ -184,6 +196,64 @@ class ShiftsDuplicateResponse(BaseModel):
     )]
     message: Annotated[str, Field(
         description="Сообщения о процессе создания дубликатов смен"
+    )]
+
+
+class MyCalendarWorkplaceResponse(BaseModel):
+    id: Annotated[int, Field(
+        description="ID рабочей точки",
+        ge=1,
+    )]
+
+    name: Annotated[str, Field(
+        description="Название рабочей точки",
+    )]
+
+    address: Annotated[str, Field(
+        description="Адрес рабочей точки",
+    )]
+
+    workplace_type: Annotated[str, Field(
+        description="Тип рабочей точки",
+    )]
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class MyCalendarShiftResponse(BaseModel):
+    id: Annotated[int, Field(
+        description="ID смены",
+        ge=1,
+    )]
+
+    date: Annotated[dt.date, Field(
+        description="Дата смены",
+    )]
+
+    start_time: Annotated[dt.time, Field(
+        description="Время начала смены",
+    )]
+
+    end_time: Annotated[dt.time, Field(
+        description="Время окончания смены",
+    )]
+
+    status: Annotated[str, Field(
+        description="Статус смены: planned, completed или cancelled",
+    )]
+
+    notes: Annotated[str | None, Field(
+        description="Описание смены",
+    )]
+
+    workplace: MyCalendarWorkplaceResponse
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class MyCalendarResponse(BaseModel):
+    shifts: Annotated[list[MyCalendarShiftResponse], Field(
+        description="Список смен пользователя",
     )]
 
 

@@ -6,10 +6,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Annotated
 
 from app.shifts.schemas import (
+    MyCalendarResponse,
     ShiftCreate, 
     ShiftResponse,
     ShiftUpdate, 
-    CalendarResponse, 
+    CalendarResponse,
+    ShiftsDelete, 
     ShiftsDuplicate, 
     ShiftsDuplicateResponse,
     CalendarReportResponse,
@@ -25,11 +27,13 @@ from app.core.security import (
     get_owner_or_employees,
     get_owner_admin_or_self
 )
+from app.core.security import get_current_user, get_owner_or_admin, get_owner_or_employees
 from app.core.excel_report import XLSX_MEDIA_TYPE
 
 from app.exceptions import (
     EmployeeNotFoundException,
     ShiftNotFoundException,
+    WorkplaceExistsException,
     WorkplaceNotFoundException,
     InvalidReportPeriodException
 )
@@ -342,6 +346,67 @@ async def duplicate_shifts(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=e.msg
         )
+
+
+@router.delete(
+    "/bulk/",
+    response_model=dict[str, str],
+)
+async def delete_shifts(
+    delete_data: ShiftsDelete,
+    db: AsyncSession = Depends(get_db),
+    _: UserModel = Depends(get_owner_or_admin),
+) -> dict[str, str]:
+    """
+    Массовое мягкое удаление смен по их идентификаторам.
+    Доступно только администратору и владельцу.
+    """
+    try:
+        shift_service = ShiftServices(db)
+        deleted_count = await shift_service.delete_shifts(delete_data)
+
+        return {
+            "message": f"Успешно удалено смен: {deleted_count}"
+        }
+
+    except WorkplaceNotFoundException as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=e.msg,
+        )
+
+    except WorkplaceExistsException as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=e.msg,
+        )
+
+
+@router.get("/my/", response_model=MyCalendarResponse)
+async def get_my_calendar(
+    start_date: Annotated[
+        dt.date,
+        Query(description="Начальная дата календаря"),
+    ],
+    days: Annotated[
+        int,
+        Query(
+            description="Количество календарных дней",
+            ge=1,
+            le=31,
+        ),
+    ] = 7,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserModel = Depends(get_current_user),
+) -> MyCalendarResponse:
+    shift_service = ShiftServices(db)
+
+    result = await shift_service.get_my_calendar(
+        user_id=current_user.id,
+        start_date=start_date,
+        days=days,
+    )
+    return result
 
 
 @router.get(
