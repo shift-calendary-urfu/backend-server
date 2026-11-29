@@ -342,7 +342,7 @@ async def duplicate_shifts(
 
 
 @router.delete(
-    "/bulk",
+    "/bulk/",
     response_model=dict[str, str],
 )
 async def delete_shifts(
