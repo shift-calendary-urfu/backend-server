@@ -6,7 +6,8 @@ from app.shifts.schemas import (
     ShiftCreate, 
     ShiftResponse, 
     ShiftUpdate, 
-    CalendarResponse, 
+    CalendarResponse,
+    ShiftsDelete, 
     ShiftsDuplicate,
     ShiftsDuplicateResponse,
     CalendarReportResponse,
@@ -32,6 +33,7 @@ from app.core.excel_report import (
 from app.exceptions import (
     EmployeeNotFoundException,
     ShiftNotFoundException,
+    WorkplaceExistsException,
     WorkplaceNotFoundException,
     InvalidReportPeriodException
 )
@@ -528,6 +530,62 @@ class ShiftServices:
                 f"с {start_date} по {end_date}"
             ),
         )
+
+    async def delete_shifts(
+        self,
+        delete_data: ShiftsDelete,
+    ) -> int:
+        workplace = await self.db.scalar(
+            select(WorkplaceModel).where(
+                WorkplaceModel.id == delete_data.workplace_id,
+            )
+        )
+
+        if workplace is None:
+            logger.warning(
+                "Массовое удаление смен невозможно: рабочая точка не найдена. "
+                "Workplace ID: %s",
+                delete_data.workplace_id,
+            )
+
+            raise WorkplaceNotFoundException(
+                "Рабочая точка не найдена"
+            )
+
+        if not workplace.is_active:
+            logger.warning(
+                "Массовое удаление смен невозможно: рабочая точка неактивна. "
+                "Workplace ID: %s",
+                delete_data.workplace_id,
+            )
+
+            raise WorkplaceExistsException(
+                "Рабочая точка неактивна"
+            )
+
+        result = await self.db.execute(
+            update(ShiftModel)
+            .where(
+                ShiftModel.workplace_id == delete_data.workplace_id,
+                ShiftModel.id.in_(delete_data.ids_to_delete),
+                ShiftModel.is_active.is_(True),
+            )
+            .values(is_active=False)
+            .returning(ShiftModel.id)
+        )
+
+        deleted_count = len(result.scalars().all())
+
+        await self.db.commit()
+
+        logger.info(
+            "Массовое удаление смен выполнено. "
+            "Workplace ID: %s, удалено смен: %s",
+            delete_data.workplace_id,
+            deleted_count,
+        )
+
+        return deleted_count
 
 
     async def get_calendar_report(
