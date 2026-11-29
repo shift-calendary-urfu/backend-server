@@ -199,6 +199,64 @@ class ShiftsDuplicateResponse(BaseModel):
     )]
 
 
+class MyCalendarWorkplaceResponse(BaseModel):
+    id: Annotated[int, Field(
+        description="ID рабочей точки",
+        ge=1,
+    )]
+
+    name: Annotated[str, Field(
+        description="Название рабочей точки",
+    )]
+
+    address: Annotated[str, Field(
+        description="Адрес рабочей точки",
+    )]
+
+    workplace_type: Annotated[str, Field(
+        description="Тип рабочей точки",
+    )]
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class MyCalendarShiftResponse(BaseModel):
+    id: Annotated[int, Field(
+        description="ID смены",
+        ge=1,
+    )]
+
+    date: Annotated[dt.date, Field(
+        description="Дата смены",
+    )]
+
+    start_time: Annotated[dt.time, Field(
+        description="Время начала смены",
+    )]
+
+    end_time: Annotated[dt.time, Field(
+        description="Время окончания смены",
+    )]
+
+    status: Annotated[str, Field(
+        description="Статус смены: planned, completed или cancelled",
+    )]
+
+    notes: Annotated[str | None, Field(
+        description="Описание смены",
+    )]
+
+    workplace: MyCalendarWorkplaceResponse
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class MyCalendarResponse(BaseModel):
+    shifts: Annotated[list[MyCalendarShiftResponse], Field(
+        description="Список смен пользователя",
+    )]
+
+
 class EmployeeReportItem(BaseModel):
     """
     Строка отчёта по одному сотруднику за месяц.

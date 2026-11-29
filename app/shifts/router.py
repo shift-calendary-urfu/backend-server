@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Annotated
 
 from app.shifts.schemas import (
+    MyCalendarResponse,
     ShiftCreate, 
     ShiftResponse,
     ShiftUpdate, 
@@ -20,7 +21,7 @@ from app.shifts.services import ShiftServices
 from app.users.model import User as UserModel
 
 from app.core.database import get_db
-from app.core.security import get_owner_or_admin, get_owner_or_employees
+from app.core.security import get_current_user, get_owner_or_admin, get_owner_or_employees
 from app.core.excel_report import XLSX_MEDIA_TYPE
 
 from app.exceptions import (
@@ -373,6 +374,33 @@ async def delete_shifts(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=e.msg,
         )
+
+
+@router.get("/my/", response_model=MyCalendarResponse)
+async def get_my_calendar(
+    start_date: Annotated[
+        dt.date,
+        Query(description="Начальная дата календаря"),
+    ],
+    days: Annotated[
+        int,
+        Query(
+            description="Количество календарных дней",
+            ge=1,
+            le=31,
+        ),
+    ] = 7,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserModel = Depends(get_current_user),
+) -> MyCalendarResponse:
+    shift_service = ShiftServices(db)
+
+    result = await shift_service.get_my_calendar(
+        user_id=current_user.id,
+        start_date=start_date,
+        days=days,
+    )
+    return result
 
 
 @router.get(

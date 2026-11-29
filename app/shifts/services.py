@@ -1,8 +1,10 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy import select, update
 
 from app.shifts.schemas import (
+    MyCalendarResponse,
+    MyCalendarShiftResponse,
     ShiftCreate, 
     ShiftResponse, 
     ShiftUpdate, 
@@ -586,6 +588,58 @@ class ShiftServices:
         )
 
         return deleted_count
+
+    async def get_my_calendar(
+        self,
+        user_id: int,
+        start_date: dt.date,
+        days: int,
+    ) -> MyCalendarResponse:
+        end_date = start_date + dt.timedelta(days=days)
+
+        result = await self.db.execute(
+            select(ShiftModel)
+            .join(
+                EmployeeModel,
+                ShiftModel.employee_id == EmployeeModel.id,
+            )
+            .join(
+                WorkplaceModel,
+                ShiftModel.workplace_id == WorkplaceModel.id,
+            )
+            .options(joinedload(ShiftModel.workplace))
+            .where(
+                EmployeeModel.user_id == user_id,
+                EmployeeModel.is_active.is_(True),
+                WorkplaceModel.is_active.is_(True),
+                ShiftModel.is_active.is_(True),
+                ShiftModel.date >= start_date,
+                ShiftModel.date < end_date,
+            )
+            .order_by(
+                ShiftModel.date,
+                ShiftModel.start_time,
+            )
+        )
+
+        shifts = result.scalars().all()
+
+        logger.info(
+            "Личный календарь пользователя %s получен. "
+            "Период: %s — %s. Количество смен: %s",
+            user_id,
+            start_date,
+            end_date - dt.timedelta(days=1),
+            len(shifts),
+        )
+
+
+        return MyCalendarResponse(
+            shifts=[
+                MyCalendarShiftResponse.model_validate(shift)
+                for shift in shifts
+            ]
+        )
 
 
     async def get_calendar_report(
