@@ -199,7 +199,7 @@ class ShiftsDuplicateResponse(BaseModel):
     )]
 
 
-class MyCalendarWorkplace(BaseModel):
+class MyCalendarWorkplaceResponse(BaseModel):
     id: Annotated[int, Field(
         description="ID рабочей точки",
         ge=1,
@@ -220,7 +220,7 @@ class MyCalendarWorkplace(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class MyCalendarShift(BaseModel):
+class MyCalendarShiftResponse(BaseModel):
     id: Annotated[int, Field(
         description="ID смены",
         ge=1,
@@ -246,9 +246,15 @@ class MyCalendarShift(BaseModel):
         description="Описание смены",
     )]
 
-    workplace: MyCalendarWorkplace
+    workplace: MyCalendarWorkplaceResponse
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class MyCalendarResponse(BaseModel):
+    shifts: Annotated[list[MyCalendarShiftResponse], Field(
+        description="Список смен пользователя",
+    )]
 
 
 class EmployeeReportItem(BaseModel):
