@@ -164,6 +164,18 @@ class ShiftsDuplicate(BaseModel):
     )
 
 
+class ShiftsDelete(BaseModel):
+    workplace_id: Annotated[int, Field(
+        description='Id рабочей точки',
+        ge=1,
+    )]
+
+    ids_to_delete: Annotated[list[Annotated[int, Field(ge=1)]], Field(
+        description="Массив идентификаторов смен для мягкого удаления",
+        min_length=1,
+        max_length=1000,
+    )]
+
 class ShiftsDuplicateResponse(BaseModel):
     count_duplicated_shifts_created: Annotated[int, Field(
         ge=0,
