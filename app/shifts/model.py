@@ -45,6 +45,25 @@ class Shift(Base):
     status: Mapped[str] = mapped_column(String(20), default="planned", nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean,default=True)
+    actual_start_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    actual_end_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    check_in_method: Mapped[str | None] = mapped_column(
+        String(20),
+        nullable=True,
+    )
+
+    check_out_method: Mapped[str | None] = mapped_column(
+        String(20),
+        nullable=True,
+    )
 
 
     workplace: Mapped["Workplace"] = relationship("Workplace", back_populates="shifts")
