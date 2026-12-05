@@ -14,6 +14,8 @@ from app.shifts.model import Shift
 from app.users.model import User
 from app.workplaces.model import Workplace
 from app.chats.models import Chat, Message, ChatMember
+from app.attendance.models.attendance_settings_override import AttendanceSettingsOverride
+
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
