@@ -1,4 +1,4 @@
-from sqlalchemy import Integer, String, Text, DateTime, ForeignKey, func, Time, Boolean
+from sqlalchemy import CheckConstraint, Integer, String, Text, DateTime, ForeignKey, func, Time, Boolean, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from datetime import datetime, time
 
@@ -20,6 +20,13 @@ if TYPE_CHECKING:
 class Workplace(Base):
     __tablename__ = "workplaces"
 
+    __table_args__ = (
+        CheckConstraint(
+            "qr_enabled OR manual_enabled",
+            name="ck_workplace_attendance_methods",
+        ),
+    )
+
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     address: Mapped[str] = mapped_column(String(500))
@@ -30,6 +37,19 @@ class Workplace(Base):
     work_end_time: Mapped[time] = mapped_column(Time, nullable=False)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     is_active: Mapped[bool] = mapped_column(Boolean,default=True)
+    qr_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        server_default=text("true"),
+        nullable=False,
+    )
+
+    manual_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default=text("false"),
+        nullable=False,
+    )
 
     user: Mapped["User"] = relationship("User", back_populates="workplaces")
     employees: Mapped[list["Employee"]] = relationship("Employee", back_populates="workplace")
