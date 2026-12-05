@@ -24,7 +24,7 @@ from app.core.security import (
     get_owner_or_employees
 )
 
-from app.exceptions import WorkplaceExistsException, WorkplaceNotFoundException
+from app.exceptions import InvalidAttendanceSettingsException, WorkplaceExistsException, WorkplaceNotFoundException
 
 
 router = APIRouter(
@@ -115,6 +115,11 @@ async def update_workplace(
     except WorkplaceNotFoundException as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
+            detail=e.msg
+        )
+    except InvalidAttendanceSettingsException as e:
+            raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail=e.msg
         )
 

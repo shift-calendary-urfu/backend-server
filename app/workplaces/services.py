@@ -19,7 +19,7 @@ from app.chats.services import ChatServices
 
 from app.core.logger import get_logger
 
-from app.exceptions import WorkplaceExistsException, WorkplaceNotFoundException
+from app.exceptions import InvalidAttendanceSettingsException, WorkplaceExistsException, WorkplaceNotFoundException
 
 logger = get_logger(__name__)
 
@@ -65,7 +65,9 @@ class WorkplaceServices:
             workplace_type=workplace_data.workplace_type,
             work_start_time=workplace_data.work_start_time,
             work_end_time=workplace_data.work_end_time,
-            owner_id=owner.id
+            owner_id=owner.id,
+            qr_enabled=workplace_data.qr_enabled,
+            manual_enabled=workplace_data.manual_enabled,
         )
 
         self.db.add(new_workplace)
@@ -164,10 +166,18 @@ class WorkplaceServices:
         if result is None:
             logger.warning("Точка для обновления не найдена: workplace_id=%s", workplace_id)
             raise WorkplaceNotFoundException(
-                "Workplace not found"
+                "Рабочая точка не найдена"
             )
 
         update_data = workplace_data.model_dump(exclude_unset=True)
+
+        qr_enabled = update_data.get("qr_enabled", result.qr_enabled)
+        manual_enabled = update_data.get("manual_enabled", result.manual_enabled)
+
+        if not qr_enabled and not manual_enabled:
+            raise InvalidAttendanceSettingsException(
+                "Один из методов отметки должен быть включен."
+            )
 
         await self.db.execute(
             update(WorkplaceModel)
