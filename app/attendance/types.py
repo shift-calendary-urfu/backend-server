@@ -21,6 +21,10 @@ class AttendanceRequestStatus(str, Enum):
     REJECTED = "rejected"
     CANCELLED = "cancelled"
 
+class AttendanceAction(str, Enum):
+    REGISTERED = "registered"
+    CORRECTED = "corrected"
+
 
 class AttendanceMethodType(TypeDecorator[AttendanceMethod]):
     impl = String(20)
@@ -74,3 +78,23 @@ class AttendanceRequestStatusType(TypeDecorator[AttendanceRequestStatus]):
         if value is None:
             return None
         return AttendanceRequestStatus(value)
+
+
+class AttendanceActionType(TypeDecorator[AttendanceAction]):
+    impl = String(20)
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+
+        if not isinstance(value, AttendanceAction):
+            raise ValueError("Недопустимый тип действия")
+
+        return value.value
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+
+        return AttendanceAction(value)

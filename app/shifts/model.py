@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from app.workplaces.model import Workplace
     from app.employees.model import Employee
     from app.attendance.models.attendance_correction_request import AttendanceCorrectionRequest
-    
+    from app.attendance.models.attendance_event import AttendanceEvent
 # ===========================================
 
 class Shift(Base):
@@ -145,6 +145,11 @@ class Shift(Base):
     )
     attendance_correction_requests: Mapped[list["AttendanceCorrectionRequest"]] = relationship(
         "AttendanceCorrectionRequest",
+        back_populates="shift",
+    )
+
+    attendance_events: Mapped[list["AttendanceEvent"]] = relationship(
+        "AttendanceEvent",
         back_populates="shift",
     )
 
