@@ -50,10 +50,18 @@ class WorkplaceBase(BaseModel):
         None, 
         description="Описание"
     )]
+    qr_enabled: Annotated[bool, Field(
+        True,
+        description="QR-код, как отметка факт-ина сотрудника на смену. По умолчанию: True"
+    )]
+    manual_enabled: Annotated[bool, Field(
+        False,
+        description="Ручная отметка, как отметка факт-ина сотрудника на смену. По умолчанию: False"
+    )]
     
     workplace_type: Annotated[str, Field(
         max_length=50, 
-        description="Тип (например, 'ozon', 'wildberries', 'yandex_market', 'other')"
+        description="Тип рабочей точки"
     )]
     
     work_start_time: Annotated[TimeHHMM, Field(
@@ -75,6 +83,13 @@ class WorkplaceBase(BaseModel):
 
 
 class WorkplaceCreate(WorkplaceBase):
+    @model_validator(mode="after")
+    def validate_attendance_methods(self):
+        if not self.qr_enabled and not self.manual_enabled:
+            raise ValueError(
+                "Один из методов отметки должен быть включен."
+            )
+        return self
     pass
 
 
@@ -117,11 +132,19 @@ class WorkplaceUpdate(BaseModel):
         None, 
         description="Описание"
     )]
+    qr_enabled: Annotated[bool | None, Field(
+        None,
+        description="QR-код, как отметка факт-ина сотрудника на смену"
+    )]
+    manual_enabled: Annotated[bool | None, Field(
+        None,
+        description="Ручная отметка, как отметка факт-ина сотрудника на смену"
+    )]
     
     workplace_type: Annotated[str | None, Field(
         None,
         max_length=50, 
-        description="Тип (например, 'ozon', 'wildberries', 'yandex_market', 'other')"
+        description="Тип рабочей точки"
     )]
     
     work_start_time: Annotated[TimeHHMM | None, Field(
