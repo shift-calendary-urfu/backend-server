@@ -7,7 +7,7 @@ from pydantic import (
     RootModel
 )
 
-from app.shifts.types import AttendanceMethod
+from app.attendance.types import AttendanceMethod
 
 from typing import Annotated, Any
 

@@ -15,7 +15,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from datetime import datetime, time, date as dt_date
 
-from app.shifts.types import AttendanceMethodType, AttendanceMethod
+from app.attendance.types import AttendanceMethodType, AttendanceMethod
 
 from app.core.database import Base
 

@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from app.shifts.model import Shift
     from app.shift_templates.models import ShiftTemplate
     from app.users.model import User
+    from app.attendance.models.attendance_settings_override import AttendanceSettingsOverride
     
 # ===========================================
 
@@ -55,7 +56,10 @@ class Workplace(Base):
     employees: Mapped[list["Employee"]] = relationship("Employee", back_populates="workplace")
     shifts: Mapped[list["Shift"]] = relationship("Shift", back_populates="workplace")
     shift_templates: Mapped[list["ShiftTemplate"]] = relationship("ShiftTemplate", back_populates="workplace")
-
+    attendance_settings_overrides: Mapped[list["AttendanceSettingsOverride"]] = relationship(
+        "AttendanceSettingsOverride",
+        back_populates="workplace",
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
