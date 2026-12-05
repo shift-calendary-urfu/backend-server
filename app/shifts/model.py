@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from app.workplaces.model import Workplace
     from app.employees.model import Employee
+    from app.attendance.models.attendance_correction_request import AttendanceCorrectionRequest
     
 # ===========================================
 
@@ -141,6 +142,10 @@ class Shift(Base):
     employee: Mapped["Employee"] = relationship(
         "Employee",
         back_populates="shifts",
+    )
+    attendance_correction_requests: Mapped[list["AttendanceCorrectionRequest"]] = relationship(
+        "AttendanceCorrectionRequest",
+        back_populates="shift",
     )
 
     created_at: Mapped[datetime] = mapped_column(
