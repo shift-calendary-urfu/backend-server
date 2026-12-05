@@ -7,6 +7,8 @@ from pydantic import (
     RootModel
 )
 
+from app.shifts.types import AttendanceMethod
+
 from typing import Annotated, Any
 
 import datetime as dt
@@ -83,11 +85,28 @@ class ShiftUserResponse(BaseModel):
 class ShiftResponse(ShiftBase, ShiftUserResponse):
     id: Annotated[int, Field(
         ge=1,
-        description="ID смены"
+        description="ID смены",
     )]
+
     workplace_id: Annotated[int, Field(
         ge=1,
-        description="ID места работы"
+        description="ID места работы",
+    )]
+
+    actual_start_at: Annotated[TimeHHMM | None, Field(
+        description="Фактическое время начала смены",
+    )]
+
+    actual_end_at: Annotated[TimeHHMM | None, Field(
+        description="Фактическое время окончания смены",
+    )]
+
+    check_in_method: Annotated[AttendanceMethod | None, Field(
+        description="Способ регистрации Check-in",
+    )]
+
+    check_out_method: Annotated[AttendanceMethod | None, Field(
+        description="Способ регистрации Check-out",
     )]
 
 
