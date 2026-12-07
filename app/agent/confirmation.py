@@ -50,6 +50,9 @@ def create_pending_action(
         Сохранённое действие с криптографически случайным ID и временем истечения.
     """
     now = datetime.now(timezone.utc)
+    for confirmation_id, existing in list(_pending.items()):
+        if existing.user_id == user_id:
+            _pending.pop(confirmation_id)
     pending = PendingAction(
         id=token_urlsafe(32),
         user_id=user_id,
@@ -61,6 +64,18 @@ def create_pending_action(
     )
     _pending[pending.id] = pending
     return pending
+
+
+def get_pending_action(user_id: int) -> PendingAction | None:
+    """Возвращает актуальное ожидающее действие пользователя, если оно не истекло."""
+    for confirmation_id, pending in list(_pending.items()):
+        if pending.user_id != user_id:
+            continue
+        if pending.expires_at <= datetime.now(timezone.utc):
+            _pending.pop(confirmation_id, None)
+            return None
+        return pending
+    return None
 
 
 def consume_pending_action(

@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.agent.agent_service import AgentServiceError
-from app.agent.confirmation import cancel_pending_action
+from app.agent.confirmation import cancel_pending_action, create_pending_action
 from app.agent.schemas import AgentAnswer
 from app.shifts.model import Shift
 from tests.helpers import (
@@ -30,6 +30,16 @@ async def test_agent_query_requires_authentication(client):
 
 
 @pytest.mark.asyncio
+async def test_agent_confirmation_endpoint_is_removed(client):
+    response = await client.post(
+        "/agent/confirm",
+        json={"confirmation_id": "unused", "approved": True},
+    )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
 async def test_agent_query_returns_answer_for_authenticated_user(client):
     _user, headers = await register_and_login(client)
 
@@ -46,7 +56,44 @@ async def test_agent_query_returns_answer_for_authenticated_user(client):
         )
 
     assert response.status_code == 200
-    assert response.json() == {"answer": "У вас есть одна рабочая точка."}
+    assert response.json() == {
+        "answer": "У вас есть одна рабочая точка.",
+        "tool_call": False,
+    }
+
+
+@pytest.mark.asyncio
+async def test_agent_answer_redacts_internal_database_ids(client):
+    _user, headers = await register_and_login(client)
+
+    with patch(
+        "app.agent.router.AgentService.process",
+        new=AsyncMock(
+            return_value=AgentAnswer(
+                answer=(
+                    'Сотрудник Иван (ID 42), рабочая точка workplace_id=3, '
+                    '"employee_id": 4. Иван Иванович (идентификатор 5). '
+                    'Другой сотрудник (номер 6).'
+                ),
+                confirmation_summary="Смена для employee_id=42 в точке (ID 3).",
+            )
+        ),
+    ):
+        response = await client.post(
+            "/agent/query",
+            json={"query": "Кто работает?"},
+            headers=headers,
+        )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert "ID 42" not in result["answer"]
+    assert "workplace_id=3" not in result["answer"]
+    assert '"employee_id": 4' not in result["answer"]
+    assert "идентификатор 5" not in result["answer"]
+    assert "номер 6" not in result["answer"]
+    assert "employee_id=42" not in result["confirmation_summary"]
+    assert "(ID 3)" not in result["confirmation_summary"]
 
 
 @pytest.mark.asyncio
@@ -142,6 +189,56 @@ async def test_agent_query_uses_real_workplace_tool_for_current_user(client):
 
 
 @pytest.mark.asyncio
+async def test_agent_does_not_claim_shift_was_created_without_confirmation_tool(
+    client,
+):
+    _user, headers = await register_and_login(client)
+    with (
+        patch(
+            "app.agent.agent_service.get_gigachat_token",
+            new=AsyncMock(return_value="test-token"),
+        ),
+        patch(
+            "app.agent.agent_service.send_gigachat_request",
+            new=AsyncMock(
+                return_value={
+                    "choices": [
+                        {
+                            "message": {
+                                "content": (
+                                    "Смена успешно добавлена! Теперь Иван "
+                                    "работает 19 декабря с 9:00 до 21:00."
+                                )
+                            }
+                        }
+                    ]
+                }
+            ),
+        ) as send_request,
+    ):
+        response = await client.post(
+            "/agent/query",
+            json={
+                "query": (
+                    "Поставь смену сотруднику Иван (+70000000003) "
+                    "на 19 декабря с 9 до 21"
+                )
+            },
+            headers=headers,
+        )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert "Смена успешно добавлена" not in result["answer"]
+    assert "Смена не создана" in result["answer"]
+    assert result.get("confirmation_required") is not True
+    assert send_request.await_args.kwargs["tool_choice"] == {
+        "type": "function",
+        "function": {"name": "lookup_employee_by_phone"},
+    }
+
+
+@pytest.mark.asyncio
 async def test_agent_query_executes_gigachat_v1_function_call(client):
     _user, headers = await register_and_login(client)
     workplace = await create_workplace(client, headers, name="Точка из функции")
@@ -224,28 +321,35 @@ async def test_agent_shift_schedule_requires_confirmation_before_creating_shifts
         date=date.today(),
     )
 
-    tool_call = {
-        "id": "call-schedule",
-        "type": "function",
-        "function": {
-            "name": "create_shift_schedule",
-            "arguments": json.dumps(
-                {
-                    "workplace_id": workplace["id"],
-                    "employee_id": employee["id"],
-                    "schedule": "5/2",
-                    "period": 7,
-                }
-            ),
-        },
-    }
     first_response = {
         "choices": [
             {
                 "message": {
                     "role": "assistant",
                     "content": None,
-                    "tool_calls": [tool_call],
+                    "function_call": {
+                        "name": "lookup_employee_by_phone",
+                        "arguments": {"phone": employee_user["phone"]},
+                    },
+                }
+            }
+        ]
+    }
+    schedule_response = {
+        "choices": [
+            {
+                "message": {
+                    "role": "assistant",
+                    "content": None,
+                    "function_call": {
+                        "name": "create_shift_schedule",
+                        "arguments": {
+                            "workplace_id": workplace["id"],
+                            "employee_id": employee["id"],
+                            "schedule": "5/2",
+                            "period": 7,
+                        },
+                    },
                 }
             }
         ]
@@ -268,36 +372,118 @@ async def test_agent_shift_schedule_requires_confirmation_before_creating_shifts
         ),
         patch(
             "app.agent.agent_service.send_gigachat_request",
-            new=AsyncMock(side_effect=[first_response, final_response]),
-        ),
+            new=AsyncMock(
+                side_effect=[first_response, schedule_response, final_response]
+            ),
+        ) as send_request,
     ):
         response = await client.post(
             "/agent/query",
-            json={"query": "Составь график 5/2 на 7 дней для сотрудника"},
+            json={
+                "query": (
+                    f"Составь график 5/2 на 7 дней для сотрудника "
+                    f"{employee_user['phone']}"
+                )
+            },
             headers=headers,
         )
 
     assert response.status_code == 200
     result = response.json()
     assert result["confirmation_required"] is True
+    assert result["tool_call"] == [
+        "lookup_employee_by_phone",
+        "create_shift_schedule",
+    ]
+    assert "confirmation_id" not in result
     assert "новых смен: 4" in result["confirmation_summary"]
     assert result["confirmation_summary"] in result["answer"]
-    assert "Подтвердите действие" in result["answer"]
+    assert "Ответьте утвердительно" in result["answer"]
     assert "Пропустить даты с существующими сменами" in result["confirmation_summary"]
+    assert send_request.await_count == 3
+    assert send_request.await_args_list[0].kwargs["tool_choice"] == {
+        "type": "function",
+        "function": {"name": "lookup_employee_by_phone"},
+    }
+    assert send_request.await_args_list[1].kwargs["tool_choice"] == {
+        "type": "function",
+        "function": {"name": "create_shift_schedule"},
+    }
     async with session_factory() as db:
         assert await db.scalar(select(func.count()).select_from(Shift)) == 1
 
-    confirmation = await client.post(
-        "/agent/confirm",
-        json={"confirmation_id": result["confirmation_id"], "approved": True},
-        headers=headers,
-    )
+    with (
+        patch(
+            "app.agent.agent_service.get_gigachat_token",
+            new=AsyncMock(return_value="test-token"),
+        ),
+        patch(
+            "app.agent.agent_service.send_gigachat_request",
+            new=AsyncMock(
+                return_value={
+                    "choices": [
+                        {
+                            "message": {
+                                "content": '{"decision":"approve"}',
+                            }
+                        }
+                    ]
+                }
+            ),
+        ),
+    ):
+        confirmation = await client.post(
+            "/agent/query",
+            json={"query": "Все верно"},
+            headers=headers,
+        )
 
     assert confirmation.status_code == 200
-    assert confirmation.json()["status"] == "executed", confirmation.json()
+    assert "График подтверждён" in confirmation.json()["answer"]
     assert "Создано смен: 4" in confirmation.json()["answer"]
     async with session_factory() as db:
         assert await db.scalar(select(func.count()).select_from(Shift)) == 5
+
+
+@pytest.mark.asyncio
+async def test_agent_chat_can_cancel_pending_action(client):
+    user, headers = await register_and_login(client)
+    pending = create_pending_action(
+        user_id=user["id"],
+        action="create_workplace",
+        payload={},
+        summary="Создать рабочую точку",
+    )
+
+    with (
+        patch(
+            "app.agent.agent_service.get_gigachat_token",
+            new=AsyncMock(return_value="test-token"),
+        ),
+        patch(
+            "app.agent.agent_service.send_gigachat_request",
+            new=AsyncMock(
+                return_value={
+                    "choices": [
+                        {
+                            "message": {
+                                "content": '{"decision":"reject"}',
+                            }
+                        }
+                    ]
+                }
+            ),
+        ),
+    ):
+        response = await client.post(
+            "/agent/query",
+            json={"query": "Нет, отмена"},
+            headers=headers,
+        )
+
+    assert response.status_code == 200
+    assert response.json()["answer"] == "Действие отменено"
+    assert cancel_pending_action(pending.id, user["id"]) is False
 
 
 @pytest.mark.asyncio
@@ -376,9 +562,6 @@ async def test_agent_shift_schedule_with_missing_or_invalid_schedule_prepares_on
     assert "period=30 не применяется" in result["confirmation_summary"]
     async with session_factory() as db:
         assert await db.scalar(select(func.count()).select_from(Shift)) == 0
-
-    assert cancel_pending_action(result["confirmation_id"], _user["id"]) is True
-
 
 @pytest.mark.asyncio
 async def test_regular_employee_cannot_prepare_shift_schedule(client, session_factory):

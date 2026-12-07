@@ -3,6 +3,7 @@
 from datetime import date as dt_date
 from datetime import time
 from datetime import datetime
+import re
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -247,6 +248,34 @@ class WorkplaceShiftsResponse(BaseModel):
 class AgentAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    @field_validator("answer", "confirmation_summary", mode="before")
+    @classmethod
+    def hide_internal_ids(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        value = re.sub(
+            r"\(\s*(?:ID|идентификатор(?:а|ом|у|е)?|номер(?:а|ом|у)?)"
+            r"\s*[:#]?\s*\d+\s*\)",
+            "",
+            value,
+            flags=re.IGNORECASE,
+        )
+        return re.sub(
+            r"""["']?\b(?:(?:employee|workplace|shift|user)?[_ ]?id|"""
+            r"""идентификатор(?:а|ом|у|е)?|номер(?:а|ом|у)?)"""
+            r"""["']?\s*[:=#]?\s*["']?\d+\b""",
+            "",
+            value,
+            flags=re.IGNORECASE,
+        )
+
+    @model_validator(mode="before")
+    @classmethod
+    def include_tool_call_default(cls, value: object) -> object:
+        if isinstance(value, dict) and "tool_call" not in value:
+            return {**value, "tool_call": False}
+        return value
+
     answer: Annotated[
         str,
         Field(
@@ -259,20 +288,10 @@ class AgentAnswer(BaseModel):
         Field(
             description=(
                 "Признак того, что агент подготовил действие, которое нужно "
-                "отдельно подтвердить через POST /agent/confirm."
+                "подтвердить утвердительным сообщением в чате."
             ),
         ),
     ] = False
-    confirmation_id: Annotated[
-        str | None,
-        Field(
-            min_length=1,
-            description=(
-                "Идентификатор ожидающего действия для передачи в "
-                "POST /agent/confirm; отсутствует, если подтверждение не требуется."
-            ),
-        ),
-    ] = None
     confirmation_summary: Annotated[
         str | None,
         Field(
@@ -283,7 +302,15 @@ class AgentAnswer(BaseModel):
             ),
         ),
     ] = None
-
+    tool_call: Annotated[
+        bool | list[str] | None,
+        Field(
+            description=(
+                "False, если инструменты не вызывались; иначе список имён "
+                "вызванных инструментов."
+            ),
+        ),
+    ] = None
 
 class WorkplaceMutationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -416,46 +443,3 @@ class ShiftScheduleRequest(BaseModel):
             if end <= start:
                 raise ValueError("Время окончания должно быть позже времени начала")
         return self
-
-
-class AgentConfirmationRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    confirmation_id: Annotated[
-        str,
-        Field(
-            min_length=1,
-            description=(
-                "Идентификатор ожидающего действия, полученный в ответе "
-                "POST /agent/query."
-            ),
-        ),
-    ]
-    approved: Annotated[
-        bool,
-        Field(
-            description=(
-                "Решение по действию: true — выполнить, false — отменить. "
-                "Подтверждение можно использовать один раз в течение 10 минут."
-            ),
-        ),
-    ]
-
-
-class AgentConfirmationAnswer(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    status: Annotated[
-        Literal["executed", "cancelled", "expired", "invalid"],
-        Field(
-            description=(
-                "Результат обработки подтверждения: executed — действие выполнено; "
-                "cancelled — отменено; expired — срок истёк; invalid — "
-                "идентификатор недействителен или выполнение запрещено."
-            ),
-        ),
-    ]
-    answer: Annotated[
-        str,
-        Field(min_length=1, description="Пояснение результата подтверждения действия."),
-    ]

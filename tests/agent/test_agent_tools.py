@@ -574,7 +574,7 @@ async def test_agent_looks_up_named_employee_before_preparing_schedule(session_f
             )
 
     assert answer.confirmation_required is True
-    assert answer.confirmation_id
+    assert answer.confirmation_summary
     assert send_request.await_count == 3
     first_tool_names = {
         tool["function"]["name"]
