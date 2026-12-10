@@ -3,11 +3,11 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.attendance.schemas import AttendanceSettingsOverrideCreate
+from app.attendance.schemas import AttendanceSettingsOverrideCreate, AttendanceSettingsOverrideUpdate
 from app.core.logger import get_logger
 from app.attendance.models.attendance_settings_override import AttendanceSettingsOverride
 from app.workplaces.model import Workplace
-from app.exceptions import AttendanceSettingsOverrideAlreadyExistsException, WorkplaceNotFoundException
+from app.exceptions import AttendanceSettingsOverrideAlreadyExistsException, AttendanceSettingsOverrideNotFoundException, InvalidAttendanceSettingsException, WorkplaceNotFoundException
 
 
 logger = get_logger(__name__)
@@ -121,6 +121,76 @@ class AttendanceServices:
         logger.info(
             "Переопределение настроек успешно создано: id=%s, workplace_id=%s",
             override.id,
+            workplace_id,
+        )
+
+        return override
+
+    async def update_attendance_settings_override(
+        self,
+        workplace_id: int,
+        override_id: int,
+        data: AttendanceSettingsOverrideUpdate,
+    ) -> AttendanceSettingsOverride:
+        logger.info(
+            "Обновление переопределения настроек: "
+            "workplace_id=%s, override_id=%s",
+            workplace_id,
+            override_id,
+        )
+
+        workplace = await self.db.scalar(
+            select(Workplace).where(
+                Workplace.id == workplace_id,
+                Workplace.is_active.is_(True),
+            )
+        )
+
+        if workplace is None:
+            logger.warning(
+                "Рабочая точка не найдена или неактивна: workplace_id=%s",
+                workplace_id,
+            )
+            raise WorkplaceNotFoundException("Workplace not found or inactive")
+
+        override = await self.db.scalar(
+            select(AttendanceSettingsOverride).where(
+                AttendanceSettingsOverride.id == override_id,
+                AttendanceSettingsOverride.workplace_id == workplace_id,
+            )
+        )
+
+        if override is None:
+            logger.warning(
+                "Переопределение настроек не найдено: override_id=%s",
+                override_id,
+            )
+            raise AttendanceSettingsOverrideNotFoundException("Overriding settings not found")
+
+        update_data = data.model_dump(exclude_unset=True)
+
+        if not update_data:
+            raise InvalidAttendanceSettingsException("Invalid attendace settings")
+
+        if any(value is None for value in update_data.values()):
+            raise InvalidAttendanceSettingsException("Invalid attendace settings")
+
+        qr_enabled = update_data.get("qr_enabled", override.qr_enabled)
+        manual_enabled = update_data.get("manual_enabled", override.manual_enabled)
+
+        if not qr_enabled and not manual_enabled:
+            raise InvalidAttendanceSettingsException("Invalid attendace settings")
+
+        for field, value in update_data.items():
+            setattr(override, field, value)
+
+        await self.db.commit()
+        await self.db.refresh(override)
+
+        logger.info(
+            "Переопределение настроек обновлено: "
+            "override_id=%s, workplace_id=%s",
+            override_id,
             workplace_id,
         )
 
