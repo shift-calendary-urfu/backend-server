@@ -36,3 +36,4 @@ import app.chats.models
 from app.attendance.models.attendance_settings_override import AttendanceSettingsOverride
 from app.attendance.models.attendance_correction_request import AttendanceCorrectionRequest
 from app.attendance.models.attendance_event import AttendanceEvent
+from app.attendance.models.attendance_settings_history import AttendanceSettingsHistory
