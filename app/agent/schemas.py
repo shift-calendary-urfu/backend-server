@@ -350,7 +350,7 @@ class WorkplaceMutationRequest(BaseModel):
 
 
 class ShiftScheduleRequest(BaseModel):
-    """Параметры подготовки графика смен для одного сотрудника."""
+    """Параметры подготовки графика или разовой смены для сотрудника."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -374,6 +374,17 @@ class ShiftScheduleRequest(BaseModel):
             ),
         ),
     ]
+    shift_date: Annotated[
+        dt_date | None,
+        Field(
+            default=None,
+            description=(
+                "Дата одной разовой смены в формате YYYY-MM-DD. Если указана, "
+                "создаётся только смена на эту дату; schedule и period не "
+                "применяются."
+            ),
+        ),
+    ] = None
     schedule: Annotated[
         str | None,
         Field(
@@ -383,8 +394,9 @@ class ShiftScheduleRequest(BaseModel):
                 "Цикл в формате «рабочие дни/выходные дни», например «5/2», "
                 "«2/2» или «7/0»; число рабочих дней должно быть не меньше 1, "
                 "а число выходных — не меньше 0. Цикл начинается сегодня с "
-                "рабочего дня. При отсутствии или некорректном значении "
-                "готовится только одна смена на сегодня, а period не применяется."
+                "рабочего дня. Не передавай, если указана shift_date. При "
+                "отсутствии или некорректном значении готовится одна смена "
+                "на сегодня, а period не применяется."
             ),
         ),
     ] = None

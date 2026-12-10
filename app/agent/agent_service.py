@@ -181,6 +181,7 @@ CREATE_SHIFT_SCHEDULE_TOOL = {
         "name": "create_shift_schedule",
         "description": (
             "Подготовить график смен для одного сотрудника рабочей точки. "
+            "Для каждого сотрудника из запроса вызывай эту функцию отдельно. "
             "Вызывай эту функцию, когда пользователь просит составить, создать "
             "или подготовить смены/график и известны ID сотрудника и рабочей точки "
             "(ID сотрудника может быть получен из lookup_employee_by_full_name или "
@@ -189,6 +190,9 @@ CREATE_SHIFT_SCHEDULE_TOOL = {
             "Цикл рассчитывает серверная "
             "логика: первый день — сегодня, period — число календарных дней, "
             "schedule — рабочие/выходные (например 5/2; 7/0 допустимо). Если "
+            "пользователь просит одну смену на конкретную дату, передай её в "
+            "shift_date; этот параметр создаёт ровно одну смену на указанную дату "
+            "и имеет приоритет над schedule и period. Если "
             "schedule отсутствует или некорректен, подготавливается одна смена "
             "на сегодня. По умолчанию используются часы рабочей точки; можно "
             "указать оба значения времени. Уже занятые сменами даты пропускаются. "
@@ -214,12 +218,22 @@ CREATE_SHIFT_SCHEDULE_TOOL = {
                         "рабочей точке."
                     ),
                 },
+                "shift_date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": (
+                        "Дата одной разовой смены YYYY-MM-DD. Используй для "
+                        "конкретной даты; при наличии этой даты график и период "
+                        "не применяются."
+                    ),
+                },
                 "schedule": {
                     "type": "string",
                     "maxLength": 32,
                     "description": (
                         "Необязательный график «рабочие/выходные дни», например "
                         "5/2, 2/2 или 7/0. Первый день цикла — сегодня. Если "
+                        "указан shift_date, не передавай этот параметр. Если "
                         "отсутствует или некорректен, планируется одна смена "
                         "на сегодня, а period игнорируется."
                     ),
@@ -357,8 +371,20 @@ UNSUPPORTED_CALENDAR_REQUEST_ANSWER = (
     "Я могу работать только с доступными сейчас операциями календаря смен: "
     "вывести ваши рабочие точки, найти сотрудника по ФИО или телефону, "
     "посмотреть смены сотрудника или точки, подготовить изменение рабочей "
-    "точки или составить график смен одного сотрудника с последующим подтверждением. "
+    "точки или составить график смен одного или нескольких сотрудников "
+    "с последующим подтверждением. "
     "Запрошенную информацию пока можно получить только вручную."
+)
+
+AGENT_CAPABILITIES_ANSWER = (
+    "Я помощник календаря смен. Могу:\n"
+    "- показать ваши рабочие точки;\n"
+    "- найти сотрудника по ФИО или телефону;\n"
+    "- показать смены сотрудника или всех сотрудников рабочей точки;\n"
+    "- подготовить график смен одному или нескольким сотрудникам;\n"
+    "- подготовить изменение данных рабочей точки.\n"
+    "Создание смен и изменение рабочей точки выполняются только после "
+    "вашего подтверждения."
 )
 
 
@@ -391,12 +417,18 @@ class AgentService:
         confirmation_id: str | None = None
         confirmation_summary: str | None = None
         schedule_noop_message: str | None = None
+        schedule_noop_summary: str | None = None
+        pending_schedules: list[dict] = []
         tool_call_names: list[str] = []
+        requested_phones = self._extract_phone_numbers(query)
 
         try:
             request = ListMyWorkplacesRequest(query=query)
         except ValidationError as error:
             raise AgentServiceError("Некорректный запрос пользователя") from error
+
+        if self._is_capabilities_question(query):
+            return AgentAnswer(answer=AGENT_CAPABILITIES_ANSWER)
 
         try:
             token = await get_gigachat_token()
@@ -443,7 +475,7 @@ class AgentService:
                     "рабочие точки пользователя, найти сотрудника по ФИО или "
                     "телефону, посмотреть смены сотрудника или всей рабочей точки, "
                     "подготовить изменение рабочей точки или составить график "
-                    "смен одного сотрудника. "
+                    "смен одного или нескольких сотрудников. "
                     "НИКОГДА не показывай пользователю внутренние числовые ID "
                     "сотрудников, рабочих точек, смен, пользователей или других "
                     "объектов. Не проси пользователя сообщать такие ID. Они нужны "
@@ -494,11 +526,23 @@ class AgentService:
                     "Если пользователь явно просит составить, создать или "
                     "подготовить смены, сначала используй подходящий поиск "
                     "сотрудника по указанному ФИО или телефону, если employee_id "
-                    "неизвестен. Если workplace_id неизвестен, вызови lookup tool "
+                    "неизвестен. Для каждого сотрудника выполни отдельный lookup, "
+                    "а после результатов — отдельный create_shift_schedule с "
+                    "параметрами именно этого сотрудника. Обрабатывай все "
+                    "перечисленные назначения, не пропускай сотрудников и не "
+                    "объединяй их графики в один вызов. Все подготовленные "
+                    "графики будут показаны в одном запросе подтверждения. "
+                    "Если пользователь просит одну смену на конкретную дату, "
+                    "передай её в shift_date формата YYYY-MM-DD; не заменяй "
+                    "указанную дату сегодняшней. Если даты в запросе нет и "
+                    "запрошена одна смена на сегодня, используй shift_date "
+                    "с сегодняшней датой. "
+                    "Если workplace_id неизвестен, вызови lookup tool "
                     "без него: при одной управляемой точке инструмент выберет её, "
                     "а при нескольких вернёт варианты, из которых нужно попросить "
-                    "пользователя выбрать. При одном найденном сотруднике и "
-                    "известной точке обязательно вызови create_shift_schedule и "
+                    "пользователя выбрать. При однозначном результате для каждого "
+                    "сотрудника и известной точке обязательно вызови "
+                    "create_shift_schedule и "
                     "передай ID, график и период без изменений. Если совпадений "
                     "несколько, перечисли варианты и спроси пользователя; никогда "
                     "не выбирай совпадение самостоятельно. Если по имени или "
@@ -594,8 +638,10 @@ class AgentService:
 
         tool_messages: list[dict] = []
         executed = False
-        lookup_call_count = 0
-        resolved_lookup: tuple[int, int] | None = None
+        resolved_lookups: set[tuple[int, int]] = set()
+        looked_up_phones: set[str] = set()
+        handled_schedules: set[tuple[int, int]] = set()
+        lookup_failed = False
         lookup_was_called = any(
             isinstance(call, dict)
             and isinstance(call.get("function"), dict)
@@ -659,7 +705,10 @@ class AgentService:
                 raise AgentServiceError("GigaChat передал некорректные аргументы tool") from error
 
             if (
-                function_name in {"update_workplace", "create_shift_schedule"}
+                function_name == "update_workplace"
+                and (confirmation_id is not None or pending_schedules)
+            ) or (
+                function_name == "create_shift_schedule"
                 and confirmation_id is not None
             ):
                 tool_messages.append(
@@ -762,7 +811,6 @@ class AgentService:
                 "lookup_employee_by_full_name",
                 "lookup_employee_by_phone",
             }:
-                lookup_call_count += 1
                 try:
                     request = EmployeeLookupRequest.model_validate(arguments)
                     expected_field = (
@@ -771,10 +819,13 @@ class AgentService:
                         else "phone"
                     )
                     if getattr(request, expected_field) is None:
+                        lookup_failed = True
                         tool_result = {
                             "error": f"Для этого поиска необходимо указать {expected_field}."
                         }
                     else:
+                        if request.phone is not None:
+                            looked_up_phones.add(self._phone_digits(request.phone))
                         result = await lookup_employee(request, self.user, self.db)
                         tool_result = result.model_dump(mode="json")
                         if (
@@ -782,17 +833,17 @@ class AgentService:
                             and result.workplace is not None
                             and len(result.employees) == 1
                         ):
-                            resolved_lookup = (
-                                result.workplace.id,
-                                result.employees[0].employee_id,
+                            resolved_lookups.add(
+                                (
+                                    result.workplace.id,
+                                    result.employees[0].employee_id,
+                                )
                             )
                         else:
-                            resolved_lookup = None
+                            lookup_failed = True
                 except (ValidationError, EmployeeLookupToolError) as error:
                     tool_result = {"error": str(error)}
-                    resolved_lookup = None
-                if lookup_call_count > 1:
-                    resolved_lookup = None
+                    lookup_failed = True
                 tool_messages.append(
                     {
                         "role": "tool",
@@ -829,14 +880,20 @@ class AgentService:
                     executed = True
                     continue
 
-                tool_result, confirmation_id, confirmation_summary = (
-                    await self._prepare_shift_schedule(arguments)
+                tool_result = await self._prepare_shift_schedule(
+                    arguments,
+                    pending_schedules,
                 )
+                if tool_result.get("summary") and "error" not in tool_result:
+                    handled_schedules.add(
+                        (arguments.get("workplace_id"), arguments.get("employee_id"))
+                    )
                 if (
                     not tool_result.get("confirmation_required")
                     and tool_result.get("message")
                 ):
                     schedule_noop_message = tool_result["message"]
+                    schedule_noop_summary = tool_result.get("summary")
 
                 tool_messages.append(
                     {
@@ -943,6 +1000,8 @@ class AgentService:
                 **(
                     {
                         "tools": [
+                            LOOKUP_EMPLOYEE_BY_NAME_TOOL,
+                            LOOKUP_EMPLOYEE_BY_PHONE_TOOL,
                             CREATE_SHIFT_SCHEDULE_TOOL,
                             GET_EMPLOYEE_SHIFTS_TOOL,
                         ],
@@ -951,7 +1010,7 @@ class AgentService:
                                 "type": "function",
                                 "function": {"name": "create_shift_schedule"},
                             }
-                            if is_schedule_request and resolved_lookup is not None
+                            if is_schedule_request and resolved_lookups
                             else "auto"
                         ),
                     }
@@ -962,45 +1021,156 @@ class AgentService:
         except GigaChatRequestError as error:
             raise AgentServiceError(str(error)) from error
 
-        final_choice = self._get_choice(final_response)
-        final_message = final_choice.get("message") or {}
-        follow_up_calls = final_message.get("tool_calls") or []
-        follow_up_function_call = final_message.get("function_call")
-        if not follow_up_calls and isinstance(follow_up_function_call, dict):
-            name = follow_up_function_call.get("name")
-            arguments = follow_up_function_call.get("arguments") or {}
-            if isinstance(arguments, dict):
-                arguments = json.dumps(arguments, ensure_ascii=False)
-            if isinstance(name, str) and isinstance(arguments, str):
-                follow_up_calls = [
-                    {
-                        "function": {"name": name, "arguments": arguments},
-                    }
-                ]
+        tool_rounds = 0
+        while True:
+            final_choice = self._get_choice(final_response)
+            final_message = final_choice.get("message") or {}
+            follow_up_calls = final_message.get("tool_calls") or []
+            follow_up_function_call = final_message.get("function_call")
+            if not follow_up_calls and isinstance(follow_up_function_call, dict):
+                name = follow_up_function_call.get("name")
+                arguments = follow_up_function_call.get("arguments") or {}
+                if isinstance(arguments, dict):
+                    arguments = json.dumps(arguments, ensure_ascii=False)
+                if isinstance(name, str) and isinstance(arguments, str):
+                    follow_up_calls = [
+                        {
+                            "function": {"name": name, "arguments": arguments},
+                        }
+                    ]
 
-        if follow_up_calls:
+            if not follow_up_calls:
+                missing_phones = requested_phones - looked_up_phones
+                missing_schedules = resolved_lookups - handled_schedules
+                if is_schedule_request and (missing_phones or missing_schedules):
+                    tool_rounds += 1
+                    if tool_rounds > 24:
+                        pending_schedules.clear()
+                        return AgentAnswer(
+                            answer=(
+                                "Не удалось подготовить графики для всех "
+                                "сотрудников за один запрос. Уточните список "
+                                "сотрудников и повторите."
+                            ),
+                            tool_call=tool_call_names or False,
+                        )
+                    continuation_parts = [
+                        "Продолжай выполнять исходный запрос; не формируй итоговый "
+                        "ответ, пока не подготовишь смены для каждого сотрудника."
+                    ]
+                    if missing_phones:
+                        continuation_parts.append(
+                            "Ещё не выполнен поиск по телефонам: "
+                            + ", ".join(sorted(missing_phones))
+                            + ". Найди каждого и подготовь для него отдельный график."
+                        )
+                    if missing_schedules:
+                        continuation_parts.append(
+                            "Для некоторых однозначно найденных сотрудников ещё "
+                            "нет результата create_shift_schedule. Проверь историю "
+                            "вызовов инструментов и вызови create_shift_schedule "
+                            "для каждого такого сотрудника."
+                        )
+                    messages.append(
+                        {"role": "user", "content": " ".join(continuation_parts)}
+                    )
+                    try:
+                        final_response = await send_gigachat_request(
+                            token,
+                            messages,
+                            tools=[
+                                LOOKUP_EMPLOYEE_BY_NAME_TOOL,
+                                LOOKUP_EMPLOYEE_BY_PHONE_TOOL,
+                                CREATE_SHIFT_SCHEDULE_TOOL,
+                                GET_EMPLOYEE_SHIFTS_TOOL,
+                            ],
+                            tool_choice="auto",
+                        )
+                    except GigaChatRequestError as error:
+                        raise AgentServiceError(str(error)) from error
+                    continue
+                break
+
+            tool_rounds += 1
+            if tool_rounds > 24:
+                pending_schedules.clear()
+                return AgentAnswer(
+                    answer=(
+                        "Не удалось подготовить графики для всех сотрудников "
+                        "за один запрос. Уточните список сотрудников и повторите."
+                    ),
+                    tool_call=tool_call_names or False,
+                )
+
             follow_up_tool_messages = []
             for call in follow_up_calls:
                 function = call.get("function") if isinstance(call, dict) else None
-                if not isinstance(function, dict) or function.get("name") not in {
+                if not isinstance(function, dict):
+                    continue
+                function_name = function.get("name")
+                if function_name not in {
+                    "lookup_employee_by_full_name",
+                    "lookup_employee_by_phone",
                     "create_shift_schedule",
                     "get_employee_shifts",
                 }:
                     continue
-                function_name = function["name"]
                 if function_name not in tool_call_names:
                     tool_call_names.append(function_name)
+
                 try:
                     arguments = json.loads(function.get("arguments") or "{}")
                 except json.JSONDecodeError as error:
                     raise AgentServiceError(
                         "GigaChat передал некорректные аргументы tool"
                     ) from error
+
                 if not isinstance(arguments, dict):
                     tool_result = {
                         "error": "GigaChat передал аргументы tool в неверном формате."
                     }
-                elif lookup_call_count != 1 or resolved_lookup is None:
+                elif function_name in {
+                    "lookup_employee_by_full_name",
+                    "lookup_employee_by_phone",
+                }:
+                    try:
+                        lookup_request = EmployeeLookupRequest.model_validate(arguments)
+                        expected_field = (
+                            "full_name"
+                            if function_name == "lookup_employee_by_full_name"
+                            else "phone"
+                        )
+                        if getattr(lookup_request, expected_field) is None:
+                            raise ValueError(
+                                f"Для этого поиска необходимо указать {expected_field}."
+                            )
+                        if lookup_request.phone is not None:
+                            looked_up_phones.add(
+                                self._phone_digits(lookup_request.phone)
+                            )
+                        lookup_result = await lookup_employee(
+                            lookup_request,
+                            self.user,
+                            self.db,
+                        )
+                        tool_result = lookup_result.model_dump(mode="json")
+                        if (
+                            lookup_result.status == "matches"
+                            and lookup_result.workplace is not None
+                            and len(lookup_result.employees) == 1
+                        ):
+                            resolved_lookups.add(
+                                (
+                                    lookup_result.workplace.id,
+                                    lookup_result.employees[0].employee_id,
+                                )
+                            )
+                        else:
+                            lookup_failed = True
+                    except (ValidationError, EmployeeLookupToolError, ValueError) as error:
+                        tool_result = {"error": str(error)}
+                        lookup_failed = True
+                elif lookup_failed or not resolved_lookups:
                     tool_result = {
                         "error": (
                             "Поиск не вернул ровно одного сотрудника в однозначно "
@@ -1011,58 +1181,72 @@ class AgentService:
                 elif (
                     function_name == "create_shift_schedule"
                     and (
-                        arguments.get("workplace_id") != resolved_lookup[0]
-                        or arguments.get("employee_id") != resolved_lookup[1]
+                        arguments.get("workplace_id"),
+                        arguments.get("employee_id"),
                     )
+                    not in resolved_lookups
                 ):
                     tool_result = {
                         "error": (
                             "Используйте только workplace_id и employee_id, "
-                            "возвращённые последним поиском."
+                            "возвращённые поиском сотрудника."
                         )
                     }
                 elif (
                     function_name == "get_employee_shifts"
-                    and arguments.get("employee_id") != resolved_lookup[1]
+                    and not any(
+                        employee_id == arguments.get("employee_id")
+                        for _, employee_id in resolved_lookups
+                    )
                 ):
                     tool_result = {
                         "error": (
                             "Используйте только employee_id, возвращённый "
-                            "последним поиском сотрудника."
+                            "поиском сотрудника."
                         )
                     }
                 elif (
                     function_name == "get_employee_shifts"
-                    and arguments.get("workplace_id") not in {None, resolved_lookup[0]}
+                    and arguments.get("workplace_id") is not None
+                    and (
+                        arguments.get("workplace_id"),
+                        arguments.get("employee_id"),
+                    )
+                    not in resolved_lookups
                 ):
                     tool_result = {
                         "error": (
                             "Используйте только workplace_id, возвращённый "
-                            "последним поиском сотрудника."
-                        )
-                    }
-                elif function_name == "create_shift_schedule" and confirmation_id is not None:
-                    tool_result = {
-                        "error": (
-                            "За один запрос можно подготовить только одно "
-                            "действие, требующее подтверждения."
+                            "поиском сотрудника."
                         )
                     }
                 else:
                     if function_name == "create_shift_schedule":
-                        (
-                            tool_result,
-                            confirmation_id,
-                            confirmation_summary,
-                        ) = await self._prepare_shift_schedule(arguments)
+                        tool_result = await self._prepare_shift_schedule(
+                            arguments,
+                            pending_schedules,
+                        )
+                        if tool_result.get("summary") and "error" not in tool_result:
+                            handled_schedules.add(
+                                (
+                                    arguments.get("workplace_id"),
+                                    arguments.get("employee_id"),
+                                )
+                            )
                         if (
                             not tool_result.get("confirmation_required")
                             and tool_result.get("message")
                         ):
                             schedule_noop_message = tool_result["message"]
+                            schedule_noop_summary = tool_result.get("summary")
                     else:
                         try:
-                            arguments["workplace_id"] = resolved_lookup[0]
+                            if arguments.get("workplace_id") is None:
+                                arguments["workplace_id"] = next(
+                                    workplace_id
+                                    for workplace_id, employee_id in resolved_lookups
+                                    if employee_id == arguments["employee_id"]
+                                )
                             request = EmployeeShiftsRequest.model_validate(arguments)
                             result = await get_employee_shifts(
                                 request,
@@ -1070,8 +1254,9 @@ class AgentService:
                                 self.db,
                             )
                             tool_result = result.model_dump(mode="json")
-                        except (ValidationError, ShiftViewToolError) as error:
+                        except (ValidationError, ShiftViewToolError, KeyError) as error:
                             tool_result = {"error": str(error)}
+
                 follow_up_tool_messages.append(
                     {
                         "role": "tool",
@@ -1083,19 +1268,65 @@ class AgentService:
                         ),
                     }
                 )
-            if follow_up_tool_messages:
-                if isinstance(follow_up_function_call, dict):
-                    for tool_message in follow_up_tool_messages:
-                        tool_message["role"] = "function"
-                        tool_message["name"] = follow_up_function_call["name"]
-                        tool_message.pop("tool_call_id", None)
-                messages.extend([final_message, *follow_up_tool_messages])
-                try:
-                    final_response = await send_gigachat_request(token, messages)
-                except GigaChatRequestError as error:
-                    raise AgentServiceError(str(error)) from error
-                final_choice = self._get_choice(final_response)
-                final_message = final_choice.get("message") or {}
+
+            if not follow_up_tool_messages:
+                break
+            if isinstance(follow_up_function_call, dict):
+                for tool_message in follow_up_tool_messages:
+                    tool_message["role"] = "function"
+                    tool_message["name"] = follow_up_function_call["name"]
+                    tool_message.pop("tool_call_id", None)
+            messages.extend([final_message, *follow_up_tool_messages])
+            try:
+                final_response = await send_gigachat_request(
+                    token,
+                    messages,
+                    tools=[
+                        LOOKUP_EMPLOYEE_BY_NAME_TOOL,
+                        LOOKUP_EMPLOYEE_BY_PHONE_TOOL,
+                        CREATE_SHIFT_SCHEDULE_TOOL,
+                        GET_EMPLOYEE_SHIFTS_TOOL,
+                    ],
+                    tool_choice="auto",
+                )
+            except GigaChatRequestError as error:
+                raise AgentServiceError(str(error)) from error
+
+        if lookup_failed:
+            return AgentAnswer(
+                answer=(
+                    "Не удалось однозначно найти каждого сотрудника или выбрать "
+                    "рабочую точку. Уточните данные поиска и повторите запрос."
+                ),
+                tool_call=tool_call_names or False,
+            )
+
+        if pending_schedules:
+            confirmation_summary = "\n".join(
+                schedule["summary"] for schedule in pending_schedules
+            )
+            if len(pending_schedules) == 1:
+                schedule = pending_schedules[0]
+                payload = {
+                    "employee_id": schedule["employee_id"],
+                    "shifts": schedule["shifts"],
+                }
+                workplace_ids = {schedule["workplace_id"]}
+            else:
+                payload = {"schedules": pending_schedules}
+                workplace_ids = {
+                    schedule["workplace_id"] for schedule in pending_schedules
+                }
+            pending = create_pending_action(
+                user_id=self.user.id,
+                action="create_shifts",
+                workplace_id=(
+                    next(iter(workplace_ids)) if len(workplace_ids) == 1 else None
+                ),
+                payload=payload,
+                summary=confirmation_summary,
+            )
+            confirmation_id = pending.id
 
         content = final_message.get("content")
         if not isinstance(content, str) or not content.strip():
@@ -1103,7 +1334,7 @@ class AgentService:
 
         if is_schedule_request and confirmation_id is None:
             answer = (
-                f"{schedule_noop_message} {confirmation_summary or ''}".strip()
+                f"{schedule_noop_message} {schedule_noop_summary or ''}".strip()
                 if schedule_noop_message
                 else (
                     "Смена не создана: не удалось однозначно определить "
@@ -1111,7 +1342,10 @@ class AgentService:
                     "сотрудника и рабочую точку."
                 )
             )
-            return AgentAnswer(answer=answer)
+            return AgentAnswer(
+                answer=answer,
+                tool_call=tool_call_names or False,
+            )
 
         answer = content.strip()
         if confirmation_id is not None and confirmation_summary:
@@ -1129,6 +1363,21 @@ class AgentService:
             confirmation_summary=confirmation_summary,
             tool_call=tool_call_names or False,
         )
+
+    @staticmethod
+    def _is_capabilities_question(query: str) -> bool:
+        normalized = " ".join(
+            re.sub(r"[^\w\s]", " ", query.casefold()).split()
+        )
+        return re.fullmatch(
+            r"(?:"
+            r"что (?:ты|вы) (?:можешь|можете|умеешь|умеете)(?: делать)?"
+            r"|какие у (?:тебя|вас) (?:есть )?возможности"
+            r"|что (?:умеет|может) агент"
+            r"|чем (?:ты|вы) можешь помочь"
+            r")",
+            normalized,
+        ) is not None
 
     @staticmethod
     def _is_shift_schedule_request(query: str) -> bool:
@@ -1157,6 +1406,22 @@ class AgentService:
     @staticmethod
     def _contains_phone_number(query: str) -> bool:
         return re.search(r"(?<!\d)(?:\+?\d[\s()-]*){10,}(?!\d)", query) is not None
+
+    @staticmethod
+    def _phone_digits(phone: str) -> str:
+        return "".join(re.findall(r"\d", phone))
+
+    @classmethod
+    def _extract_phone_numbers(cls, query: str) -> set[str]:
+        candidates = re.findall(
+            r"(?<!\d)\+?\s*(?:\d[\s()-]*){10,11}(?!\d)",
+            query,
+        )
+        return {
+            cls._phone_digits(candidate)
+            for candidate in candidates
+            if len(cls._phone_digits(candidate)) >= 10
+        }
 
     async def _classify_pending_confirmation(
         self,
@@ -1213,6 +1478,62 @@ class AgentService:
                 return "У вас нет прав для выполнения этого действия"
 
         if pending.action == "create_shifts":
+            schedules = pending.payload.get("schedules")
+            if schedules is not None:
+                try:
+                    prepared_schedules = []
+                    for schedule in schedules:
+                        role = await get_workplace_access(
+                            self.db,
+                            self.user,
+                            schedule["workplace_id"],
+                        )
+                        if not can_manage_shifts(role):
+                            return (
+                                "У вас нет прав для составления смен этой "
+                                "рабочей точки"
+                            )
+                        prepared_schedules.append(
+                            (
+                                schedule["workplace_id"],
+                                schedule["employee_id"],
+                                [
+                                    ShiftCreate.model_validate(item)
+                                    for item in schedule["shifts"]
+                                ],
+                            )
+                        )
+
+                    created_count = 0
+                    skipped_dates = []
+                    for workplace_id, employee_id, shifts in prepared_schedules:
+                        count, skipped = (
+                            await ShiftServices(self.db).create_scheduled_shifts(
+                                workplace_id=workplace_id,
+                                employee_id=employee_id,
+                                shifts=shifts,
+                            )
+                        )
+                        created_count += count
+                        skipped_dates.extend(skipped)
+                except (
+                    EmployeeNotFoundException,
+                    WorkplaceNotFoundException,
+                    ValidationError,
+                    KeyError,
+                    TypeError,
+                ) as error:
+                    return f"Не удалось применить график: {error}"
+
+                skipped_text = ""
+                if skipped_dates:
+                    skipped_text = "; пропущены уже занятые даты: " + ", ".join(
+                        item.strftime("%d.%m.%Y") for item in sorted(skipped_dates)
+                    )
+                return (
+                    f"Графики подтверждены. Создано смен: {created_count}"
+                    f"{skipped_text}. {pending.summary}"
+                )
             if pending.workplace_id is None:
                 return "Для подтверждённого графика не указана рабочая точка"
             role = await get_workplace_access(
@@ -1274,7 +1595,8 @@ class AgentService:
     async def _prepare_shift_schedule(
         self,
         arguments: dict,
-    ) -> tuple[dict, str | None, str | None]:
+        pending_schedules: list[dict],
+    ) -> dict:
         try:
             request = ShiftScheduleRequest.model_validate(arguments)
             plan = await prepare_shift_schedule(request, self.user, self.db)
@@ -1284,40 +1606,29 @@ class AgentService:
             EmployeeNotFoundException,
             WorkplaceNotFoundException,
         ) as error:
-            return {"error": str(error)}, None, None
+            return {"error": str(error)}
 
         if not plan["shifts"]:
-            return (
-                {
-                    "confirmation_required": False,
-                    "summary": plan["summary"],
-                    "message": (
-                        "Новых смен нет: все даты уже заняты существующими сменами."
-                    ),
-                },
-                None,
-                None,
-            )
+            return {
+                "confirmation_required": False,
+                "summary": plan["summary"],
+                "message": (
+                    "Новых смен нет: все даты уже заняты существующими сменами."
+                ),
+            }
 
-        pending = create_pending_action(
-            user_id=self.user.id,
-            action="create_shifts",
-            workplace_id=plan["workplace_id"],
-            payload={
+        pending_schedules.append(
+            {
+                "workplace_id": plan["workplace_id"],
                 "employee_id": plan["employee_id"],
                 "shifts": plan["shifts"],
-            },
-            summary=plan["summary"],
-        )
-        return (
-            {
-                "confirmation_required": True,
-                "confirmation_id": pending.id,
                 "summary": plan["summary"],
             },
-            pending.id,
-            plan["summary"],
         )
+        return {
+            "confirmation_required": True,
+            "summary": plan["summary"],
+        }
 
     @staticmethod
     def _get_choice(response: dict) -> dict:

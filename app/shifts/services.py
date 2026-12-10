@@ -286,6 +286,7 @@ class ShiftServices:
         period: int,
         start_time: str | None = None,
         end_time: str | None = None,
+        shift_date: dt.date | None = None,
     ) -> dict:
         """Готовит проверенный план смен, не записывая его в базу данных.
 
@@ -304,6 +305,8 @@ class ShiftServices:
             period: Количество календарных дней цикла (1–90 проверяется схемой).
             start_time: Необязательное время начала; по умолчанию открытие точки.
             end_time: Необязательное время окончания; по умолчанию закрытие точки.
+            shift_date: Необязательная дата разовой смены; при наличии цикл
+                и период не применяются.
 
         Returns:
             Словарь с ``workplace_id``, ``employee_id``, сериализованным списком
@@ -343,18 +346,23 @@ class ShiftServices:
             raise EmployeeNotFoundException("Employee not found or not active")
 
         employee, first_name, second_name, third_name = employee_row
-        dates, effective_schedule, schedule_applied = build_schedule_dates(
-            schedule,
-            period,
-            dt.date.today(),
-        )
+        if shift_date is not None:
+            dates = [shift_date]
+            effective_schedule = "разовая смена"
+            schedule_applied = False
+        else:
+            dates, effective_schedule, schedule_applied = build_schedule_dates(
+                schedule,
+                period,
+                dt.date.today(),
+            )
         shift_start = start_time or workplace.work_start_time.strftime("%H:%M")
         shift_end = end_time or workplace.work_end_time.strftime("%H:%M")
         shifts = []
-        for shift_date in dates:
+        for scheduled_date in dates:
             shift = ShiftCreate(
                 employee_id=employee_id,
-                date=shift_date,
+                date=scheduled_date,
                 start_time=shift_start,
                 end_time=shift_end,
             )
@@ -395,14 +403,18 @@ class ShiftServices:
             if schedule_applied
             else dates[0]
         )
-        period_description = (
-            f"{period} календарных дней ({dates[0]:%d.%m.%Y}–{period_end:%d.%m.%Y})"
-            if schedule_applied
-            else (
+        if shift_date is not None:
+            period_description = f"1 день ({shift_date:%d.%m.%Y})"
+        elif schedule_applied:
+            period_description = (
+                f"{period} календарных дней "
+                f"({dates[0]:%d.%m.%Y}–{period_end:%d.%m.%Y})"
+            )
+        else:
+            period_description = (
                 f"1 день ({dates[0]:%d.%m.%Y}; запрошенный period={period} "
                 "не применяется без корректного schedule)"
             )
-        )
         summary = (
             f"Сотрудник: {employee_name} (ID {employee_id}); "
             f"рабочая точка: «{workplace.name}» (ID {workplace_id}); "

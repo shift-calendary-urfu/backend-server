@@ -1,5 +1,5 @@
 import json
-from datetime import date
+from datetime import date, timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -60,6 +60,42 @@ async def test_agent_query_returns_answer_for_authenticated_user(client):
         "answer": "У вас есть одна рабочая точка.",
         "tool_call": False,
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query",
+    ["Что ты можешь?", "Какие у тебя возможности?"],
+)
+async def test_agent_capabilities_question_uses_static_answer_without_gigachat(
+    client,
+    query,
+):
+    _user, headers = await register_and_login(client)
+
+    with (
+        patch(
+            "app.agent.agent_service.get_gigachat_token",
+            new=AsyncMock(),
+        ) as get_token,
+        patch(
+            "app.agent.agent_service.send_gigachat_request",
+            new=AsyncMock(),
+        ) as send_request,
+    ):
+        response = await client.post(
+            "/agent/query",
+            json={"query": query},
+            headers=headers,
+        )
+
+    assert response.status_code == 200
+    answer = response.json()["answer"]
+    assert "Я помощник календаря смен" in answer
+    assert "подготовить график смен" in answer
+    assert "только после вашего подтверждения" in answer
+    get_token.assert_not_called()
+    send_request.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -443,6 +479,411 @@ async def test_agent_shift_schedule_requires_confirmation_before_creating_shifts
     assert "Создано смен: 4" in confirmation.json()["answer"]
     async with session_factory() as db:
         assert await db.scalar(select(func.count()).select_from(Shift)) == 5
+
+
+@pytest.mark.asyncio
+async def test_agent_prepares_and_confirms_schedules_for_multiple_employees(
+    client,
+    session_factory,
+):
+    _user, headers = await register_and_login(client)
+    workplace = await create_workplace(client, headers)
+    employee_users = [await register_user(client) for _ in range(2)]
+    employees = [
+        await create_employee(
+            client,
+            headers,
+            workplace["id"],
+            employee_user["phone"],
+        )
+        for employee_user in employee_users
+    ]
+
+    lookup_response = {
+        "choices": [{
+            "message": {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": f"lookup-{index}",
+                        "type": "function",
+                        "function": {
+                            "name": "lookup_employee_by_phone",
+                            "arguments": json.dumps(
+                                {"phone": employee_user["phone"]}
+                            ),
+                        },
+                    }
+                    for index, employee_user in enumerate(employee_users, start=1)
+                ],
+            },
+        }],
+    }
+    schedule_response = {
+        "choices": [{
+            "message": {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": f"schedule-{index}",
+                        "type": "function",
+                        "function": {
+                            "name": "create_shift_schedule",
+                            "arguments": json.dumps({
+                                "workplace_id": workplace["id"],
+                                "employee_id": employee["id"],
+                                "schedule": schedule,
+                                "period": period,
+                            }),
+                        },
+                    }
+                    for index, (employee, schedule, period) in enumerate(
+                        zip(employees, ["2/2", "5/2"], [14, 7]),
+                        start=1,
+                    )
+                ],
+            },
+        }],
+    }
+    final_response = {
+        "choices": [{
+            "message": {
+                "content": "Подготовил графики для обоих сотрудников.",
+            },
+        }],
+    }
+
+    with (
+        patch(
+            "app.agent.agent_service.get_gigachat_token",
+            new=AsyncMock(return_value="test-token"),
+        ),
+        patch(
+            "app.agent.agent_service.send_gigachat_request",
+            new=AsyncMock(
+                side_effect=[lookup_response, schedule_response, final_response]
+            ),
+        ) as send_request,
+    ):
+        response = await client.post(
+            "/agent/query",
+            json={
+                "query": (
+                    f"Поставь сотрудникам смены по графикам 2/2 на 14 дней и "
+                    f"5/2 на 7 дней: {employee_users[0]['phone']} и "
+                    f"{employee_users[1]['phone']}"
+                )
+            },
+            headers=headers,
+        )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["confirmation_required"] is True
+    assert "новых смен: 8" in result["confirmation_summary"]
+    assert "новых смен: 5" in result["confirmation_summary"]
+    assert send_request.await_count == 3
+    async with session_factory() as db:
+        assert await db.scalar(select(func.count()).select_from(Shift)) == 0
+
+    with (
+        patch(
+            "app.agent.agent_service.get_gigachat_token",
+            new=AsyncMock(return_value="test-token"),
+        ),
+        patch(
+            "app.agent.agent_service.send_gigachat_request",
+            new=AsyncMock(
+                return_value={
+                    "choices": [{
+                        "message": {"content": '{"decision":"approve"}'},
+                    }]
+                }
+            ),
+        ),
+    ):
+        confirmation = await client.post(
+            "/agent/query",
+            json={"query": "Все верно"},
+            headers=headers,
+        )
+
+    assert confirmation.status_code == 200
+    assert "Графики подтверждены" in confirmation.json()["answer"]
+    assert "Создано смен: 13" in confirmation.json()["answer"]
+    async with session_factory() as db:
+        assert await db.scalar(select(func.count()).select_from(Shift)) == 13
+
+
+@pytest.mark.asyncio
+async def test_agent_continues_tool_calls_for_multiple_phone_numbers(
+    client,
+    session_factory,
+):
+    _user, headers = await register_and_login(client)
+    workplace = await create_workplace(client, headers)
+    employee_users = [await register_user(client) for _ in range(2)]
+    employees = [
+        await create_employee(
+            client,
+            headers,
+            workplace["id"],
+            employee_user["phone"],
+        )
+        for employee_user in employee_users
+    ]
+    target_date = date(2027, 1, 10)
+
+    lookup_first = {
+        "choices": [{
+            "message": {
+                "role": "assistant",
+                "content": None,
+                "function_call": {
+                    "name": "lookup_employee_by_phone",
+                    "arguments": {"phone": employee_users[0]["phone"]},
+                },
+            },
+        }],
+    }
+
+    def schedule_response(employee):
+        return {
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    "content": None,
+                    "function_call": {
+                        "name": "create_shift_schedule",
+                        "arguments": {
+                            "workplace_id": workplace["id"],
+                            "employee_id": employee["id"],
+                            "shift_date": target_date.isoformat(),
+                            "start_time": "09:00",
+                            "end_time": "21:00",
+                            "period": 1,
+                        },
+                    },
+                },
+            }],
+        }
+
+    lookup_second = {
+        "choices": [{
+            "message": {
+                "role": "assistant",
+                "content": None,
+                "function_call": {
+                    "name": "lookup_employee_by_phone",
+                    "arguments": {"phone": employee_users[1]["phone"]},
+                },
+            },
+        }],
+    }
+    final_response = {
+        "choices": [{
+            "message": {
+                "content": "Подготовила смены для обоих сотрудников.",
+            },
+        }],
+    }
+
+    with (
+        patch(
+            "app.agent.agent_service.get_gigachat_token",
+            new=AsyncMock(return_value="test-token"),
+        ),
+        patch(
+            "app.agent.agent_service.send_gigachat_request",
+            new=AsyncMock(
+                side_effect=[
+                    lookup_first,
+                    schedule_response(employees[0]),
+                    lookup_second,
+                    schedule_response(employees[1]),
+                    final_response,
+                ]
+            ),
+        ) as send_request,
+    ):
+        response = await client.post(
+            "/agent/query",
+            json={
+                "query": (
+                    "Добавь сотрудникам с номером "
+                    f"{employee_users[0]['phone']} и {employee_users[1]['phone']} "
+                    "одну смену 10 января 2027 года с 09:00 до 21:00."
+                )
+            },
+            headers=headers,
+        )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["confirmation_required"] is True
+    assert result["confirmation_summary"].count("новых смен: 1") == 2
+    assert result["confirmation_summary"].count("10.01.2027") == 2
+    assert result["tool_call"] == [
+        "lookup_employee_by_phone",
+        "create_shift_schedule",
+    ]
+    assert send_request.await_count == 5
+    assert send_request.await_args_list[2].kwargs["tool_choice"] == "auto"
+    async with session_factory() as db:
+        assert await db.scalar(select(func.count()).select_from(Shift)) == 0
+
+    with (
+        patch(
+            "app.agent.agent_service.get_gigachat_token",
+            new=AsyncMock(return_value="test-token"),
+        ),
+        patch(
+            "app.agent.agent_service.send_gigachat_request",
+            new=AsyncMock(
+                return_value={
+                    "choices": [{
+                        "message": {"content": '{"decision":"approve"}'},
+                    }]
+                }
+            ),
+        ),
+    ):
+        confirmation = await client.post(
+            "/agent/query",
+            json={"query": "Подтверждаю"},
+            headers=headers,
+        )
+
+    assert confirmation.status_code == 200
+    assert "Создано смен: 2" in confirmation.json()["answer"]
+    async with session_factory() as db:
+        assert await db.scalar(select(func.count()).select_from(Shift)) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("target_date_is_occupied", [False, True])
+async def test_agent_uses_requested_date_when_today_is_occupied(
+    client,
+    session_factory,
+    target_date_is_occupied,
+):
+    _user, headers = await register_and_login(client)
+    workplace = await create_workplace(client, headers)
+    employee_user = await register_user(client)
+    employee = await create_employee(
+        client,
+        headers,
+        workplace["id"],
+        employee_user["phone"],
+    )
+    target_date = date.today() + timedelta(days=31)
+    await create_shift(
+        client,
+        headers,
+        workplace["id"],
+        employee["id"],
+        date=date.today(),
+    )
+    if target_date_is_occupied:
+        await create_shift(
+            client,
+            headers,
+            workplace["id"],
+            employee["id"],
+            date=target_date,
+        )
+
+    lookup_response = {
+        "choices": [{
+            "message": {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [{
+                    "id": "lookup-occupied-date",
+                    "type": "function",
+                    "function": {
+                        "name": "lookup_employee_by_phone",
+                        "arguments": json.dumps({"phone": employee_user["phone"]}),
+                    },
+                }],
+            },
+        }],
+    }
+    schedule_response = {
+        "choices": [{
+            "message": {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [{
+                    "id": "schedule-occupied-date",
+                    "type": "function",
+                    "function": {
+                        "name": "create_shift_schedule",
+                        "arguments": json.dumps({
+                            "workplace_id": workplace["id"],
+                            "employee_id": employee["id"],
+                            "shift_date": target_date.isoformat(),
+                            "start_time": "09:00",
+                            "end_time": "21:00",
+                            "period": 1,
+                        }),
+                    },
+                }],
+            },
+        }],
+    }
+    final_response = {
+        "choices": [{
+            "message": {"content": "Не удалось создать график."},
+        }],
+    }
+
+    with (
+        patch(
+            "app.agent.agent_service.get_gigachat_token",
+            new=AsyncMock(return_value="test-token"),
+        ),
+        patch(
+            "app.agent.agent_service.send_gigachat_request",
+            new=AsyncMock(
+                side_effect=[lookup_response, schedule_response, final_response]
+            ),
+        ),
+    ):
+        response = await client.post(
+            "/agent/query",
+            json={
+                "query": (
+                    f"Добавь смену сотруднику {employee_user['phone']} "
+                    f"{target_date:%d.%m.%Y} с 9 до 21"
+                )
+            },
+            headers=headers,
+        )
+
+    assert response.status_code == 200
+    result = response.json()
+    if target_date_is_occupied:
+        assert result.get("confirmation_required") is not True
+        assert result["answer"].startswith(
+            "Новых смен нет: все даты уже заняты существующими сменами."
+        )
+        assert target_date.strftime("%d.%m.%Y") in result["answer"]
+    else:
+        assert result["confirmation_required"] is True
+        assert "Новых смен нет" not in result["answer"]
+        assert target_date.strftime("%d.%m.%Y") in result["confirmation_summary"]
+        assert "09:00–21:00" in result["confirmation_summary"]
+    assert result["tool_call"] == [
+        "lookup_employee_by_phone",
+        "create_shift_schedule",
+    ]
+    async with session_factory() as db:
+        assert await db.scalar(select(func.count()).select_from(Shift)) == (
+            2 if target_date_is_occupied else 1
+        )
 
 
 @pytest.mark.asyncio

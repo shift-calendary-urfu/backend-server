@@ -436,4 +436,5 @@ async def prepare_shift_schedule(
         period=request.period,
         start_time=request.start_time,
         end_time=request.end_time,
+        shift_date=request.shift_date,
     )
