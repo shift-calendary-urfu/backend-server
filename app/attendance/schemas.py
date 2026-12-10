@@ -1,0 +1,267 @@
+from datetime import datetime, date as dt
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.attendance.types import (
+    AttendanceAction,
+    AttendanceMethod,
+    AttendanceType,
+    AttendanceRequestStatus,
+)
+
+class AttendanceCorrectionRequestCreate(BaseModel):
+    shift_id: Annotated[
+        int,
+        Field(ge=1, description="Идентификатор смены"),
+    ]
+
+    attendance_type: Annotated[
+        AttendanceType,
+        Field(description="Тип отметки: Check-in или Check-out"),
+    ]
+
+    requested_at: Annotated[
+        datetime,
+        Field(description="Предполагаемое фактическое время отметки"),
+    ]
+
+    reason: Annotated[
+        str,
+        Field(min_length=1, description="Причина отправки запроса"),
+    ]
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        value = value.strip()
+
+        if not value:
+            raise ValueError("Причина запроса не может быть пустой")
+
+        return value
+
+class AttendanceCorrectionRequestReview(BaseModel):
+    status: Annotated[
+        Literal["approved", "rejected"],
+        Field(description="Результат рассмотрения запроса"),
+    ]
+
+    rejection_reason: Annotated[
+        str | None,
+        Field(default=None, description="Причина отклонения запроса"),
+    ]
+
+    @model_validator(mode="after")
+    def validate_rejection_reason(self):
+        if self.status == "rejected":
+            if not self.rejection_reason or not self.rejection_reason.strip():
+                raise ValueError("Для отклонения запроса необходимо указать причину")
+
+            self.rejection_reason = self.rejection_reason.strip()
+
+        elif self.rejection_reason is not None:
+            raise ValueError("При одобрении запроса причина отклонения не указывается")
+
+        return self
+
+class AttendanceCorrectionRequestResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: Annotated[
+        int,
+        Field(description="Идентификатор запроса"),
+    ]
+
+    shift_id: Annotated[
+        int,
+        Field(description="Идентификатор смены"),
+    ]
+
+    attendance_type: Annotated[
+        AttendanceType,
+        Field(description="Тип отметки"),
+    ]
+
+    requested_at: Annotated[
+        datetime,
+        Field(description="Запрошенное фактическое время"),
+    ]
+
+    reason: Annotated[
+        str,
+        Field(description="Причина отправки запроса"),
+    ]
+
+    status: Annotated[
+        AttendanceRequestStatus,
+        Field(description="Текущий статус запроса"),
+    ]
+
+    reviewed_by_id: Annotated[
+        int | None,
+        Field(description="Идентификатор пользователя, рассмотревшего запрос"),
+    ]
+
+    reviewed_at: Annotated[
+        datetime | None,
+        Field(description="Время рассмотрения запроса"),
+    ]
+
+    rejection_reason: Annotated[
+        str | None,
+        Field(description="Причина отклонения запроса"),
+    ]
+
+    created_at: Annotated[
+        datetime,
+        Field(description="Дата создания запроса"),
+    ]
+
+    updated_at: Annotated[
+        datetime,
+        Field(description="Дата последнего обновления запроса"),
+    ]
+
+
+class AttendanceCorrectionRequestListResponse(BaseModel):
+    items: Annotated[
+        list[AttendanceCorrectionRequestResponse],
+        Field(description="Список запросов на корректировку отметок"),
+    ]
+
+class AttendanceEventResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: Annotated[
+        int,
+        Field(description="Идентификатор события"),
+    ]
+
+    shift_id: Annotated[
+        int,
+        Field(description="Идентификатор смены"),
+    ]
+
+    attendance_type: Annotated[
+        AttendanceType,
+        Field(description="Тип отметки: Check-in или Check-out"),
+    ]
+
+    action: Annotated[
+        AttendanceAction,
+        Field(description="Тип действия: регистрация или корректировка"),
+    ]
+
+    old_value: Annotated[
+        datetime | None,
+        Field(description="Предыдущее фактическое время отметки"),
+    ]
+
+    new_value: Annotated[
+        datetime,
+        Field(description="Новое фактическое время отметки"),
+    ]
+
+    method: Annotated[
+        AttendanceMethod,
+        Field(description="Способ регистрации отметки"),
+    ]
+
+    actor_id: Annotated[
+        int,
+        Field(description="Идентификатор пользователя, выполнившего действие"),
+    ]
+
+    reason: Annotated[
+        str | None,
+        Field(description="Причина действия"),
+    ]
+
+    request_id: Annotated[
+        int | None,
+        Field(description="Идентификатор связанного запроса"),
+    ]
+
+    created_at: Annotated[
+        datetime,
+        Field(description="Время создания события"),
+    ]
+
+class AttendanceEventListResponse(BaseModel):
+    items: Annotated[
+        list[AttendanceEventResponse],
+        Field(description="История событий отметок"),
+    ]
+
+class AttendanceSettingsOverrideCreate(BaseModel):
+    date: Annotated[
+        dt,
+        Field(description="Дата, на которую устанавливаются настройки")
+    ]
+    qr_enabled: Annotated[
+        bool,
+        Field(description="Разрешены ли отметки через QR-код")
+    ]
+    manual_enabled: Annotated[
+        bool,
+        Field(description="Разрешены ли ручные отметки")
+    ]
+
+    @model_validator(mode="after")
+    def validate_attendance_methods(self):
+        if not self.qr_enabled and not self.manual_enabled:
+            raise ValueError(
+                "Необходимо включить хотя бы один способ отметки"
+            )
+        return self
+
+class AttendanceSettingsOverrideUpdate(BaseModel):
+    qr_enabled: Annotated[
+        bool | None,
+        Field(default=None, description="Разрешены ли отметки через QR-код")
+    ]
+    manual_enabled: Annotated[
+        bool | None,
+        Field(default=None, description="Разрешены ли ручные отметки")
+    ]
+
+    @model_validator(mode="after")
+    def validate_attendance_methods(self):
+        if self.qr_enabled is False and self.manual_enabled is False:
+            raise ValueError(
+                "Необходимо включить хотя бы один способ отметки"
+            )
+        return self
+
+class AttendanceSettingsOverrideResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: Annotated[
+        int,
+        Field(description="Идентификатор переопределения настроек")
+    ]
+    workplace_id: Annotated[
+        int,
+        Field(description="Идентификатор рабочей точки")
+    ]
+    date: Annotated[
+        dt,
+        Field(description="Дата действия переопределённых настроек")
+    ]
+    qr_enabled: Annotated[
+        bool,
+        Field(description="Разрешены ли отметки через QR-код")
+    ]
+    manual_enabled: Annotated[
+        bool,
+        Field(description="Разрешены ли ручные отметки")
+    ]
+    created_at: Annotated[
+        datetime,
+        Field(description="Дата и время создания записи")
+    ]
+    updated_at: Annotated[
+        datetime,
+        Field(description="Дата и время последнего обновления записи")
+    ]
