@@ -284,3 +284,51 @@ class AttendanceSettingsResponse(BaseModel):
         bool,
         Field(description="Доступна ли ручная отметка"),
     ]
+
+class AttendanceSettingsHistoryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    
+    id: Annotated[
+        int,
+        Field(description="Идентификатор записи истории"),
+    ]
+    workplace_id: Annotated[
+        int,
+        Field(description="Идентификатор рабочей точки"),
+    ]
+    override_id: Annotated[
+        int | None,
+        Field(description="Идентификатор переопределения настроек"),
+    ]
+    actor_id: Annotated[
+        int,
+        Field(description="Идентификатор пользователя, изменившего настройки"),
+    ]
+    date: Annotated[
+        dt,
+        Field(description="Дата, для которой изменялись настройки"),
+    ]
+    action: Annotated[
+        Literal["created", "updated", "deleted"],
+        Field(description="Тип действия с настройками"),
+    ]
+    old_qr_enabled: Annotated[
+        bool | None,
+        Field(description="Предыдущее состояние отметки через QR-код"),
+    ]
+    new_qr_enabled: Annotated[
+        bool | None,
+        Field(description="Новое состояние отметки через QR-код"),
+    ]
+    old_manual_enabled: Annotated[
+        bool | None,
+        Field(description="Предыдущее состояние ручной отметки"),
+    ]
+    new_manual_enabled: Annotated[
+        bool | None,
+        Field(description="Новое состояние ручной отметки"),
+    ]
+    created_at: Annotated[
+        datetime,
+        Field(description="Дата и время изменения настроек"),
+    ]

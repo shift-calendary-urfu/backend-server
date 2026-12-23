@@ -303,3 +303,39 @@ class AttendanceServices:
             "Настройки посещаемости удалены: override_id=%s",
             override_id,
         )
+
+    async def get_attendance_settings_history(
+        self,
+        workplace_id: int,
+        attendance_date: date | None = None,
+    ) -> list[AttendanceSettingsHistory]:
+        """
+        Получить историю изменения настроек посещаемости рабочей точки.
+        """
+        workplace = await self.db.scalar(
+            select(Workplace).where(
+                Workplace.id == workplace_id,
+                Workplace.is_active,
+            )
+        )
+
+        if workplace is None:
+            raise WorkplaceNotFoundException("Workplace not found or inactive")
+
+        query = select(AttendanceSettingsHistory).where(
+            AttendanceSettingsHistory.workplace_id == workplace_id,
+        )
+
+        if attendance_date is not None:
+            query = query.where(
+                AttendanceSettingsHistory.date == attendance_date,
+            )
+
+        query = query.order_by(
+            AttendanceSettingsHistory.created_at.desc(),
+            AttendanceSettingsHistory.id.desc(),
+        )
+
+        result = await self.db.scalars(query)
+        logger.info("Получена история настроек для workplace_id=%d на attendance_date=%s", workplace_id, attendance_date)
+        return list(result.all())

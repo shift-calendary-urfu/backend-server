@@ -12,7 +12,8 @@ from app.attendance.schemas import (
     AttendanceSettingsOverrideCreate, 
     AttendanceSettingsOverrideResponse,
     AttendanceSettingsOverrideUpdate, 
-    AttendanceSettingsResponse
+    AttendanceSettingsResponse,
+    AttendanceSettingsHistoryResponse,
 )
 
 router = APIRouter(
@@ -143,3 +144,35 @@ async def delete_attendance_settings_override(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=exc.msg,
         )
+
+
+@router.get(
+    "/history",
+    response_model=list[AttendanceSettingsHistoryResponse],
+)
+async def get_attendance_settings_history(
+    workplace_id: int,
+    attendance_date: dt | None = Query(
+        default=None,
+        alias="date",
+        description="Дата для фильтрации истории изменений",
+    ),
+    _: UserModel = Depends(get_owner_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Получить историю изменений настроек посещаемости рабочей точки.
+    Только администраторы или собственники имеют доступ.
+    """
+    service = AttendanceServices(db)
+
+    try:
+        return await service.get_attendance_settings_history(
+            workplace_id=workplace_id,
+            attendance_date=attendance_date,
+        )
+    except WorkplaceNotFoundException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
