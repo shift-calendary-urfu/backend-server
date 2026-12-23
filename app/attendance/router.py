@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.security import get_owner_or_admin
-from app.exceptions import AttendanceSettingsOverrideAlreadyExistsException, InvalidAttendanceSettingsException, WorkplaceNotFoundException
+from app.exceptions import AttendanceSettingsOverrideAlreadyExistsException, AttendanceSettingsOverrideNotFoundException, InvalidAttendanceSettingsException, WorkplaceNotFoundException
 from app.users.model import User as UserModel
 from app.attendance.services import AttendanceServices
 from app.attendance.schemas import (
@@ -33,6 +33,7 @@ async def get_attendance_settings(
 ):
     """
     Получить настройки способов отметки посещаемости на указанную дату.
+    Только администраторы или собственники может получит эти данные.
     """
     try:
         service = AttendanceServices(db)
@@ -55,7 +56,10 @@ async def get_attendance_settings(
         )
 
 
-@router.post("", response_model=AttendanceSettingsOverrideResponse)
+@router.post(
+        "", 
+        response_model=AttendanceSettingsOverrideResponse,
+        status_code=status.HTTP_201_CREATED)
 async def create_attendance_settings_override(
     workplace_id: int,
     data: AttendanceSettingsOverrideCreate,
@@ -64,6 +68,7 @@ async def create_attendance_settings_override(
 ):
     """
     Создать настройки посещаемости для конкретной даты.
+    Только адмнины и владельцы могут создавать.
     """
     try:
         service = AttendanceServices(db)
@@ -92,6 +97,7 @@ async def update_attendance_settings_override(
 ):
     """
     Обновить настройки посещаемости на конкретную дату.
+    Только адмнины и владельцы могут обновлять.
     """
     try: 
         service = AttendanceServices(db)
@@ -109,3 +115,31 @@ async def update_attendance_settings_override(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=e.msg,
         ) 
+
+
+@router.delete(
+    "/{override_id}",
+)
+async def delete_attendance_settings_override(
+    workplace_id: int,
+    override_id: int,
+    current_user: UserModel = Depends(get_owner_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Удалить переопределение настроек посещаемости на конкретную дату.
+    Только адмнины и владельцы могут удалять.
+    """
+    service = AttendanceServices(db)
+
+    try:
+        await service.delete_attendance_settings_override(
+            workplace_id=workplace_id,
+            override_id=override_id,
+            actor_id=current_user.id,
+        )
+    except (WorkplaceNotFoundException, AttendanceSettingsOverrideNotFoundException) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=exc.msg,
+        )
