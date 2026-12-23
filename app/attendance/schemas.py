@@ -265,3 +265,22 @@ class AttendanceSettingsOverrideResponse(BaseModel):
         datetime,
         Field(description="Дата и время последнего обновления записи")
     ]
+
+
+class AttendanceSettingsResponse(BaseModel):
+    workplace_id: Annotated[
+        int,
+        Field(description="Идентификатор рабочей точки"),
+    ]
+    date: Annotated[
+        dt,
+        Field(description="Дата, для которой получены настройки"),
+    ]
+    qr_enabled: Annotated[
+        bool,
+        Field(description="Доступна ли отметка через QR-код"),
+    ]
+    manual_enabled: Annotated[
+        bool,
+        Field(description="Доступна ли ручная отметка"),
+    ]
