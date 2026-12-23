@@ -246,3 +246,54 @@ class AttendanceServices:
         )
 
         return override
+
+    async def delete_attendance_settings_override(
+        self,
+        workplace_id: int,
+        override_id: int,
+        actor_id: int,
+    ) -> None:
+        logger.info(
+            "Удаление настроек посещаемости: override_id=%s",
+            override_id,
+        )
+
+        workplace = await self.db.scalar(
+            select(Workplace).where(
+                Workplace.id == workplace_id,
+                Workplace.is_active.is_(True),
+            )
+        )
+
+        if workplace is None:
+            raise WorkplaceNotFoundException("Workplace not found or inactive")
+
+        override = await self.db.scalar(
+            select(AttendanceSettingsOverride).where(
+                AttendanceSettingsOverride.id == override_id,
+                AttendanceSettingsOverride.workplace_id == workplace_id,
+            )
+        )
+
+        if override is None:
+            raise AttendanceSettingsOverrideNotFoundException("Attendance settings override not found exception")
+
+        self._add_settings_history(
+            workplace_id=workplace_id,
+            override_id=override.id,
+            actor_id=actor_id,
+            action="deleted",
+            attendance_date=override.date,
+            old_qr_enabled=override.qr_enabled,
+            new_qr_enabled=None,
+            old_manual_enabled=override.manual_enabled,
+            new_manual_enabled=None,
+        )
+
+        await self.db.delete(override)
+        await self.db.commit()
+
+        logger.info(
+            "Настройки посещаемости удалены: override_id=%s",
+            override_id,
+        )
