@@ -22,7 +22,7 @@ class AttendanceServices:
         workplace_id: int,
         actor_id: int,
         action: str,
-        attendance_date: date | None,
+        attendance_date: date,
         old_qr_enabled: bool | None,
         new_qr_enabled: bool | None,
         old_manual_enabled: bool | None,
@@ -220,6 +220,10 @@ class AttendanceServices:
             old_qr_enabled == new_qr_enabled
             and old_manual_enabled == new_manual_enabled
         ):
+            logger.info(
+                "Настройки не изменились: override_id=%s",
+                override_id,
+            )
             return override
 
         override.qr_enabled = new_qr_enabled
@@ -289,6 +293,8 @@ class AttendanceServices:
             old_manual_enabled=override.manual_enabled,
             new_manual_enabled=None,
         )
+
+        await self.db.flush()
 
         await self.db.delete(override)
         await self.db.commit()
