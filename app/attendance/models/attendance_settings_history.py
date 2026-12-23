@@ -51,9 +51,9 @@ class AttendanceSettingsHistory(Base):
         index=True,
     )
 
-    date: Mapped[dt | None] = mapped_column(
+    date: Mapped[dt] = mapped_column(
         Date,
-        nullable=True,
+        nullable=False,
     )
 
     action: Mapped[str] = mapped_column(
