@@ -12,6 +12,7 @@ from app.attendance.types import AttendanceMethod
 from typing import Annotated, Any
 
 import datetime as dt
+from datetime import datetime
 
 
 def parse_hh_mm(v: Any) -> dt.time:
@@ -93,11 +94,11 @@ class ShiftResponse(ShiftBase, ShiftUserResponse):
         description="ID места работы",
     )]
 
-    actual_start_at: Annotated[TimeHHMM | None, Field(
+    actual_start_at: Annotated[datetime | None, Field(
         description="Фактическое время начала смены",
     )]
 
-    actual_end_at: Annotated[TimeHHMM | None, Field(
+    actual_end_at: Annotated[datetime | None, Field(
         description="Фактическое время окончания смены",
     )]
 

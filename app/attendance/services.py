@@ -8,7 +8,7 @@ from app.core.logger import get_logger
 from app.attendance.models.attendance_settings_override import AttendanceSettingsOverride
 from app.workplaces.model import Workplace
 from app.exceptions import AttendanceSettingsOverrideAlreadyExistsException, AttendanceSettingsOverrideNotFoundException, InvalidAttendanceSettingsException, WorkplaceNotFoundException
-
+from app.attendance.models.attendance_settings_history import AttendanceSettingsHistory
 
 logger = get_logger(__name__)
 
@@ -17,6 +17,42 @@ class AttendanceServices:
     def __init__(self, db: AsyncSession):
         self.db = db
 
+    def _add_settings_history(
+        self,
+        workplace_id: int,
+        actor_id: int,
+        action: str,
+        attendance_date: date | None,
+        old_qr_enabled: bool | None,
+        new_qr_enabled: bool | None,
+        old_manual_enabled: bool | None,
+        new_manual_enabled: bool | None,
+        override_id: int | None = None,
+    ) -> None:
+        history = AttendanceSettingsHistory(
+            workplace_id=workplace_id,
+            override_id=override_id,
+            actor_id=actor_id,
+            date=attendance_date,
+            action=action,
+            old_qr_enabled=old_qr_enabled,
+            new_qr_enabled=new_qr_enabled,
+            old_manual_enabled=old_manual_enabled,
+            new_manual_enabled=new_manual_enabled,
+        )
+
+        self.db.add(history)
+
+        logger.info(
+            "Добавлена запись истории настроек: "
+            "workplace_id=%s, actor_id=%s, action=%s, date=%s",
+            workplace_id,
+            actor_id,
+            action,
+            attendance_date,
+        )
+
+    
     async def get_attendance_settings(
         self,
         workplace_id: int,
@@ -67,12 +103,13 @@ class AttendanceServices:
         return workplace.qr_enabled, workplace.manual_enabled
 
     async def create_attendance_settings_override(
-    self,
-    workplace_id: int,
-    data: AttendanceSettingsOverrideCreate,
-) -> AttendanceSettingsOverride:
+        self,
+        workplace_id: int,
+        actor_id: int,
+        data: AttendanceSettingsOverrideCreate,
+    ) -> AttendanceSettingsOverride:
         logger.info(
-            "Создание переопределения настроек: workplace_id=%s, date=%s",
+            "Создание настроек посещаемости: workplace_id=%s, date=%s",
             workplace_id,
             data.date,
         )
@@ -85,10 +122,6 @@ class AttendanceServices:
         )
 
         if workplace is None:
-            logger.warning(
-                "Рабочая точка не найдена или неактивна: workplace_id=%s",
-                workplace_id,
-            )
             raise WorkplaceNotFoundException("Workplace not found or inactive")
 
         existing_override = await self.db.scalar(
@@ -99,13 +132,7 @@ class AttendanceServices:
         )
 
         if existing_override is not None:
-            logger.warning(
-                "Переопределение настроек уже существует: "
-                "workplace_id=%s, date=%s",
-                workplace_id,
-                data.date,
-            )
-            raise AttendanceSettingsOverrideAlreadyExistsException("Overriding settings already exists")
+            raise AttendanceSettingsOverrideAlreadyExistsException("Attendance settings already exists")
 
         override = AttendanceSettingsOverride(
             workplace_id=workplace_id,
@@ -115,13 +142,27 @@ class AttendanceServices:
         )
 
         self.db.add(override)
+
+        await self.db.flush()
+
+        self._add_settings_history(
+            workplace_id=workplace_id,
+            override_id=override.id,
+            actor_id=actor_id,
+            action="created",
+            attendance_date=override.date,
+            old_qr_enabled=None,
+            new_qr_enabled=override.qr_enabled,
+            old_manual_enabled=None,
+            new_manual_enabled=override.manual_enabled,
+        )
+
         await self.db.commit()
         await self.db.refresh(override)
 
         logger.info(
-            "Переопределение настроек успешно создано: id=%s, workplace_id=%s",
+            "Настройки посещаемости созданы: override_id=%s",
             override.id,
-            workplace_id,
         )
 
         return override
@@ -130,12 +171,11 @@ class AttendanceServices:
         self,
         workplace_id: int,
         override_id: int,
+        actor_id: int,
         data: AttendanceSettingsOverrideUpdate,
     ) -> AttendanceSettingsOverride:
         logger.info(
-            "Обновление переопределения настроек: "
-            "workplace_id=%s, override_id=%s",
-            workplace_id,
+            "Обновление настроек посещаемости: override_id=%s",
             override_id,
         )
 
@@ -147,10 +187,6 @@ class AttendanceServices:
         )
 
         if workplace is None:
-            logger.warning(
-                "Рабочая точка не найдена или неактивна: workplace_id=%s",
-                workplace_id,
-            )
             raise WorkplaceNotFoundException("Workplace not found or inactive")
 
         override = await self.db.scalar(
@@ -161,37 +197,52 @@ class AttendanceServices:
         )
 
         if override is None:
-            logger.warning(
-                "Переопределение настроек не найдено: override_id=%s",
-                override_id,
-            )
-            raise AttendanceSettingsOverrideNotFoundException("Overriding settings not found")
+            raise AttendanceSettingsOverrideNotFoundException("Attendance settings override not found exception")
 
         update_data = data.model_dump(exclude_unset=True)
 
-        if not update_data:
-            raise InvalidAttendanceSettingsException("Invalid attendace settings")
+        if not update_data or any(value is None for value in update_data.values()):
+            raise InvalidAttendanceSettingsException("Invalid attendance settings exception")
 
-        if any(value is None for value in update_data.values()):
-            raise InvalidAttendanceSettingsException("Invalid attendace settings")
+        # Сохраняем старые значения
+        old_qr_enabled = override.qr_enabled
+        old_manual_enabled = override.manual_enabled
 
-        qr_enabled = update_data.get("qr_enabled", override.qr_enabled)
-        manual_enabled = update_data.get("manual_enabled", override.manual_enabled)
+        # Определяем итоговые значения
+        new_qr_enabled = update_data.get("qr_enabled", old_qr_enabled)
+        new_manual_enabled = update_data.get("manual_enabled", old_manual_enabled)
 
-        if not qr_enabled and not manual_enabled:
-            raise InvalidAttendanceSettingsException("Invalid attendace settings")
+        if not new_qr_enabled and not new_manual_enabled:
+            raise InvalidAttendanceSettingsException("Invalid attendance settings exception")
 
-        for field, value in update_data.items():
-            setattr(override, field, value)
+        # Если значения не изменились, историю не создаём
+        if (
+            old_qr_enabled == new_qr_enabled
+            and old_manual_enabled == new_manual_enabled
+        ):
+            return override
+
+        override.qr_enabled = new_qr_enabled
+        override.manual_enabled = new_manual_enabled
+
+        self._add_settings_history(
+            workplace_id=workplace_id,
+            override_id=override.id,
+            actor_id=actor_id,
+            action="updated",
+            attendance_date=override.date,
+            old_qr_enabled=old_qr_enabled,
+            new_qr_enabled=new_qr_enabled,
+            old_manual_enabled=old_manual_enabled,
+            new_manual_enabled=new_manual_enabled,
+        )
 
         await self.db.commit()
         await self.db.refresh(override)
 
         logger.info(
-            "Переопределение настроек обновлено: "
-            "override_id=%s, workplace_id=%s",
-            override_id,
-            workplace_id,
+            "Настройки посещаемости обновлены: override_id=%s",
+            override.id,
         )
 
         return override

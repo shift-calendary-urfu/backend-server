@@ -200,7 +200,11 @@ class ShiftServices:
             notes=shift.notes,
             first_name=first_name,
             second_name=second_name,
-            third_name=third_name
+            third_name=third_name,
+            actual_start_at=shift.actual_start_at,
+            actual_end_at=shift.actual_end_at,
+            check_in_method=shift.check_in_method,
+            check_out_method=shift.check_out_method
         )
     
 
@@ -389,8 +393,8 @@ class ShiftServices:
         return [
             ShiftResponse(
                 id=shift.id,
-                workplace_id=shift.workplace_id,
                 employee_id=shift.employee_id,
+                workplace_id=shift.workplace_id,
                 date=shift.date,
                 start_time=shift.start_time,
                 end_time=shift.end_time,
@@ -398,6 +402,10 @@ class ShiftServices:
                 first_name=first_name,
                 second_name=second_name,
                 third_name=third_name,
+                actual_start_at=shift.actual_start_at,
+                actual_end_at=shift.actual_end_at,
+                check_in_method=shift.check_in_method,
+                check_out_method=shift.check_out_method
             )
             for shift, first_name, second_name, third_name in shifts
         ]
@@ -442,8 +450,8 @@ class ShiftServices:
         for shift, first_name, second_name, third_name in shifts:
             shift_response = ShiftResponse(
                 id=shift.id,
-                workplace_id=shift.workplace_id,
                 employee_id=shift.employee_id,
+                workplace_id=shift.workplace_id,
                 date=shift.date,
                 start_time=shift.start_time,
                 end_time=shift.end_time,
@@ -451,6 +459,10 @@ class ShiftServices:
                 first_name=first_name,
                 second_name=second_name,
                 third_name=third_name,
+                actual_start_at=shift.actual_start_at,
+                actual_end_at=shift.actual_end_at,
+                check_in_method=shift.check_in_method,
+                check_out_method=shift.check_out_method
             )
 
             shifts_by_date.setdefault(shift.date, []).append(shift_response)
