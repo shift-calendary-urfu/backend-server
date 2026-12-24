@@ -3,14 +3,16 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.attendance.schemas import AttendanceManagerRegisterRequest, AttendanceSettingsOverrideCreate, AttendanceSettingsOverrideUpdate
+from app.attendance.models.attendance_correction_request import AttendanceCorrectionRequest
+from app.attendance.schemas import AttendanceCorrectionRequestCreate, AttendanceManagerRegisterRequest, AttendanceSettingsOverrideCreate, AttendanceSettingsOverrideUpdate
 from app.core.logger import get_logger
 from app.attendance.models.attendance_settings_override import AttendanceSettingsOverride
 from app.workplaces.model import Workplace
 from app.exceptions import (
     AttendanceAccessDeniedException, 
     AttendanceAlreadyRegisteredException, 
-    AttendanceCheckInNotRegisteredException, 
+    AttendanceCheckInNotRegisteredException,
+    AttendanceCorrectionRequestAlreadyExistsException, 
     AttendanceMethodNotAllowedException, 
     AttendanceSettingsOverrideAlreadyExistsException, 
     AttendanceSettingsOverrideNotFoundException, 
@@ -23,7 +25,7 @@ from app.exceptions import (
 )
 from app.attendance.models.attendance_settings_history import AttendanceSettingsHistory
 from app.attendance.models.attendance_event import AttendanceEvent
-from app.attendance.types import AttendanceAction, AttendanceMethod, AttendanceType
+from app.attendance.types import AttendanceAction, AttendanceMethod, AttendanceRequestStatus, AttendanceType
 from app.employees.model import Employee
 from app.shifts.model import Shift
 
@@ -744,3 +746,81 @@ class AttendanceServices:
         )
 
         return shift
+
+    async def create_correction_request(
+        self,
+        user_id: int,
+        data: AttendanceCorrectionRequestCreate,
+    ) -> AttendanceCorrectionRequest:
+        """Создать запрос на корректировку фактического времени смены."""
+        logger.info(
+            "Создание запроса на корректировку: shift_id=%s, user_id=%s",
+            data.shift_id,
+            user_id,
+        )
+
+        result = await self.db.execute(
+            select(Shift)
+            .where(
+                Shift.id == data.shift_id,
+                Shift.is_active.is_(True),
+            )
+            .with_for_update()
+        )
+        shift = result.scalar_one_or_none()
+
+        if not shift:
+            raise ShiftNotFoundException("Shift not found")
+
+        if shift.status == "cancelled":
+            raise AttendanceShiftNotAvailableException(
+                "Cannot register attendance for a cancelled shift"
+            )
+
+        employee_result = await self.db.execute(
+            select(Employee).where(
+                Employee.id == shift.employee_id,
+                Employee.workplace_id == shift.workplace_id,
+                Employee.user_id == user_id,
+                Employee.is_active.is_(True),
+            )
+        )
+        employee = employee_result.scalar_one_or_none()
+
+        if not employee:
+            raise AttendanceAccessDeniedException(
+                "User does not have access to this shift"
+            )
+
+        pending_request = await self.db.scalar(
+            select(AttendanceCorrectionRequest.id).where(
+                AttendanceCorrectionRequest.shift_id == shift.id,
+                AttendanceCorrectionRequest.status
+                == AttendanceRequestStatus.PENDING,
+            )
+        )
+
+        if pending_request:
+            raise AttendanceCorrectionRequestAlreadyExistsException(
+                "Attendance correction request already exists"
+            )
+
+        correction_request = AttendanceCorrectionRequest(
+            shift_id=shift.id,
+            attendance_type=data.attendance_type,
+            requested_at=data.requested_at,
+            reason=data.reason,
+            status=AttendanceRequestStatus.PENDING,
+        )
+
+        self.db.add(correction_request)
+        await self.db.commit()
+        await self.db.refresh(correction_request)
+
+        logger.info(
+            "Создан запрос на корректировку: request_id=%s, shift_id=%s",
+            correction_request.id,
+            shift.id,
+        )
+
+        return correction_request

@@ -9,7 +9,8 @@ from app.core.security import get_current_user, get_owner_or_admin
 from app.exceptions import (
     AttendanceAccessDeniedException, 
     AttendanceAlreadyRegisteredException, 
-    AttendanceCheckInNotRegisteredException, 
+    AttendanceCheckInNotRegisteredException,
+    AttendanceCorrectionRequestAlreadyExistsException, 
     AttendanceMethodNotAllowedException, 
     AttendanceSettingsOverrideAlreadyExistsException, 
     AttendanceSettingsOverrideNotFoundException, 
@@ -24,6 +25,8 @@ from app.shifts.schemas import ShiftResponse
 from app.users.model import User as UserModel
 from app.attendance.services import AttendanceServices
 from app.attendance.schemas import (
+    AttendanceCorrectionRequestCreate,
+    AttendanceCorrectionRequestResponse,
     AttendanceManagerRegisterRequest,
     AttendanceRegisterRequest,
     AttendanceSettingsOverrideCreate, 
@@ -351,3 +354,41 @@ async def register_or_correct_attendance(
             status_code=status.HTTP_409_CONFLICT,
             detail=exc.msg,
         ) from exc
+
+
+@attendance_router.post(
+    "/correction-requests",
+    response_model=AttendanceCorrectionRequestResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_correction_request(
+    data: AttendanceCorrectionRequestCreate,
+    current_user: UserModel = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Создать запрос на корректировку фактического времени своей смены."""
+    service = AttendanceServices(db)
+
+    try:
+        return await service.create_correction_request(
+            user_id=current_user.id,
+            data=data,
+        )
+    except ShiftNotFoundException as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=e.msg,
+        )
+    except AttendanceAccessDeniedException as e:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=e.msg,
+        )
+    except (
+        AttendanceShiftNotAvailableException,
+        AttendanceCorrectionRequestAlreadyExistsException,
+    ) as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=e.msg,
+        )

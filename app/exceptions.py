@@ -156,3 +156,9 @@ class AttendanceCheckInNotRegisteredException(Exception):
     def __init__(self, msg: str):
         self.msg = msg
         super().__init__(self.msg)
+
+
+class AttendanceCorrectionRequestAlreadyExistsException(Exception):
+    def __init__(self, msg: str):
+        self.msg = msg
+        super().__init__(self.msg)
