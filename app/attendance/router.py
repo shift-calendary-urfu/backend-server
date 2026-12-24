@@ -596,3 +596,34 @@ async def get_my_attendance_events(
         limit=limit,
         offset=offset,
     )
+
+
+@attendance_router.get(
+    "/workplaces/{workplace_id}/events",
+    response_model=AttendanceEventListResponse,
+)
+async def get_workplace_attendance_events(
+    workplace_id: int,
+    limit: int = Query(
+        default=20,
+        ge=1,
+        le=100,
+        description="Количество событий на странице",
+    ),
+    offset: int = Query(
+        default=0,
+        ge=0,
+        description="Смещение относительно начала списка",
+    ),
+    current_user: UserModel = Depends(get_owner_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Получить историю событий посещаемости рабочей точки."""
+
+    service = AttendanceServices(db)
+
+    return await service.get_workplace_attendance_events(
+        workplace_id=workplace_id,
+        limit=limit,
+        offset=offset,
+    )

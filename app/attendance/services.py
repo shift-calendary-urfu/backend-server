@@ -1205,6 +1205,65 @@ class AttendanceServices:
 
         result = await self.db.execute(
             base_query
+            .options(
+                selectinload(AttendanceEvent.actor),
+            )
+            .order_by(
+                AttendanceEvent.created_at.desc(),
+                AttendanceEvent.id.desc(),
+            )
+            .limit(limit)
+            .offset(offset)
+        )
+
+        events = result.scalars().all()
+
+        return AttendanceEventListResponse(
+            items=[
+                AttendanceEventResponse.model_validate(event)
+                for event in events
+            ],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
+
+
+    async def get_workplace_attendance_events(
+        self,
+        workplace_id: int,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> AttendanceEventListResponse:
+        """Получить историю событий посещаемости рабочей точки."""
+
+        logger.info(
+            "Получение истории посещаемости рабочей точки: "
+            "workplace_id=%s, limit=%s, offset=%s",
+            workplace_id,
+            limit,
+            offset,
+        )
+
+        base_query = (
+            select(AttendanceEvent)
+            .join(Shift, AttendanceEvent.shift_id == Shift.id)
+            .where(Shift.workplace_id == workplace_id)
+        )
+
+        count_result = await self.db.execute(
+            select(func.count(AttendanceEvent.id))
+            .select_from(AttendanceEvent)
+            .join(Shift, AttendanceEvent.shift_id == Shift.id)
+            .where(Shift.workplace_id == workplace_id)
+        )
+        total = count_result.scalar_one()
+
+        result = await self.db.execute(
+            base_query
+            .options(
+                selectinload(AttendanceEvent.actor),
+            )
             .order_by(
                 AttendanceEvent.created_at.desc(),
                 AttendanceEvent.id.desc(),

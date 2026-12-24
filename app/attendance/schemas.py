@@ -78,7 +78,7 @@ class UserShortResponse(BaseModel):
         Field(description="Имя пользователя"),
     ]
 
-    last_name: Annotated[
+    second_name: Annotated[
         str,
         Field(description="Фамилия пользователя"),
     ]
@@ -230,6 +230,11 @@ class AttendanceEventResponse(BaseModel):
     actor_id: Annotated[
         int,
         Field(description="Идентификатор пользователя, выполнившего действие"),
+    ]
+
+    actor: Annotated[
+        UserShortResponse,
+        Field(description="Пользователь, выполнивший действие"),
     ]
 
     reason: Annotated[
