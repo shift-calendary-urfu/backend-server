@@ -366,7 +366,10 @@ async def create_correction_request(
     current_user: UserModel = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Создать запрос на корректировку фактического времени своей смены."""
+    """
+    Создать запрос на корректировку фактического времени своей смены.
+    Должен быть зарегестрирован в системе.
+    """
     service = AttendanceServices(db)
 
     try:
