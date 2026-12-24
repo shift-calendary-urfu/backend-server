@@ -65,6 +65,43 @@ class AttendanceCorrectionRequestReview(BaseModel):
 
         return self
 
+class UserShortResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: Annotated[
+        int,
+        Field(description="Идентификатор пользователя"),
+    ]
+
+    first_name: Annotated[
+        str,
+        Field(description="Имя пользователя"),
+    ]
+
+    last_name: Annotated[
+        str,
+        Field(description="Фамилия пользователя"),
+    ]
+
+
+class WorkplaceShortResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: Annotated[
+        int,
+        Field(description="Идентификатор рабочей точки"),
+    ]
+
+    name: Annotated[
+        str,
+        Field(description="Название рабочей точки"),
+    ]
+
+    address: Annotated[
+        str,
+        Field(description="Адрес рабочей точки"),
+    ]
+
 class AttendanceCorrectionRequestResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -98,9 +135,14 @@ class AttendanceCorrectionRequestResponse(BaseModel):
         Field(description="Текущий статус запроса"),
     ]
 
-    reviewed_by_id: Annotated[
-        int | None,
-        Field(description="Идентификатор пользователя, рассмотревшего запрос"),
+    reviewed_by: Annotated[
+        UserShortResponse | None,
+        Field(description="Пользователь, рассмотревший запрос"),
+    ]
+
+    workplace: Annotated[
+        WorkplaceShortResponse,
+        Field(description="Рабочая точка, к которой относится запрос"),
     ]
 
     reviewed_at: Annotated[
@@ -125,9 +167,15 @@ class AttendanceCorrectionRequestResponse(BaseModel):
 
 
 class AttendanceCorrectionRequestListResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     items: Annotated[
         list[AttendanceCorrectionRequestResponse],
         Field(description="Список запросов на корректировку отметок"),
+    ]
+    total: Annotated[
+        int,
+        Field(ge=0, description="Всего запросов на корректировку"),
     ]
 
 class AttendanceEventResponse(BaseModel):

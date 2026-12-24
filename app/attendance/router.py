@@ -26,6 +26,7 @@ from app.users.model import User as UserModel
 from app.attendance.services import AttendanceServices
 from app.attendance.schemas import (
     AttendanceCorrectionRequestCreate,
+    AttendanceCorrectionRequestListResponse,
     AttendanceCorrectionRequestResponse,
     AttendanceManagerRegisterRequest,
     AttendanceRegisterRequest,
@@ -395,3 +396,27 @@ async def create_correction_request(
             status_code=status.HTTP_409_CONFLICT,
             detail=e.msg,
         )
+
+
+@attendance_router.get(
+    "/correction-requests",
+    response_model=AttendanceCorrectionRequestListResponse,
+)
+async def get_my_correction_requests(
+    current_user: UserModel = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Получить список своих запросов на корректировку времени."""
+    service = AttendanceServices(db)
+
+    requests = await service.get_my_correction_requests(
+        user_id=current_user.id,
+    )
+
+    return AttendanceCorrectionRequestListResponse(
+        items=[
+            AttendanceCorrectionRequestResponse.model_validate(request)
+            for request in requests
+        ],
+        total=len(requests),
+    )

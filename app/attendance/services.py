@@ -1,6 +1,7 @@
 from datetime import date, datetime, timedelta
 
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.attendance.models.attendance_correction_request import AttendanceCorrectionRequest
@@ -824,3 +825,42 @@ class AttendanceServices:
         )
 
         return correction_request
+
+
+    async def get_my_correction_requests(
+        self,
+        user_id: int,
+    ) -> list[AttendanceCorrectionRequest]:
+        """Получить запросы на корректировку своих смен."""
+        logger.info(
+            "Получение запросов на корректировку: user_id=%s",
+            user_id,
+        )
+
+        result = await self.db.execute(
+            select(AttendanceCorrectionRequest)
+            .join(
+                Shift,
+                AttendanceCorrectionRequest.shift_id == Shift.id,
+            )
+            .join(
+                Employee,
+                Shift.employee_id == Employee.id,
+            )
+            .where(
+                Employee.user_id == user_id,
+            )
+            .order_by(
+                AttendanceCorrectionRequest.created_at.desc(),
+            )
+        )
+
+        requests = list(result.scalars().all())
+
+        logger.info(
+            "Получены запросы на корректировку: user_id=%s, count=%s",
+            user_id,
+            len(requests),
+        )
+
+        return requests
