@@ -620,7 +620,7 @@ class AttendanceServices:
         """Зарегистрировать или скорректировать отметку сотрудника."""
 
         logger.info(
-            "Регистрация административной отметки: shift_id=%s, user_id=%s, type=%s",
+            "Административная отметка: shift_id=%s, user_id=%s, type=%s",
             shift_id,
             user_id,
             data.attendance_type,
@@ -639,19 +639,22 @@ class AttendanceServices:
         if not shift:
             raise ShiftNotFoundException("Shift not found")
 
+        if shift.status == "cancelled":
+            raise AttendanceShiftNotAvailableException(
+                "Cannot register attendance for a cancelled shift"
+            )
+
         employee_result = await self.db.execute(
             select(Employee).where(
                 Employee.id == shift.employee_id,
                 Employee.workplace_id == shift.workplace_id,
-                Employee.is_active.is_(True),
             )
         )
         employee = employee_result.scalar_one_or_none()
 
         if not employee:
-            raise EmployeeNotFoundException("Employee not found or inactive")
+            raise EmployeeNotFoundException("Employee not found")
 
-        # Проверяем права владельца или администратора рабочей точки.
         workplace_result = await self.db.execute(
             select(Workplace).where(
                 Workplace.id == shift.workplace_id,
@@ -661,7 +664,9 @@ class AttendanceServices:
         workplace = workplace_result.scalar_one_or_none()
 
         if not workplace:
-            raise WorkplaceNotFoundException("Workaplce not found or inactive")
+            raise WorkplaceNotFoundException(
+                "Workplace not found or inactive"
+            )
 
         is_owner = workplace.owner_id == user_id
 
@@ -682,16 +687,29 @@ class AttendanceServices:
         if data.attendance_type == AttendanceType.CHECK_IN:
             old_value = shift.actual_start_at
 
+            if (
+                shift.actual_end_at is not None
+                and data.actual_at > shift.actual_end_at
+            ):
+                raise AttendanceTimeNotAllowedException(
+                    "Check-in cannot be later than the registered check-out"
+                )
+
             shift.actual_start_at = data.actual_at
             shift.check_in_method = AttendanceMethod.MANAGER
 
         else:
             if shift.actual_start_at is None:
-                raise  AttendanceCheckInNotRegisteredException(
+                raise AttendanceCheckInNotRegisteredException(
                     "Check-in is not registered"
                 )
 
             old_value = shift.actual_end_at
+
+            if data.actual_at < shift.actual_start_at:
+                raise AttendanceTimeNotAllowedException(
+                    "Check-out cannot be earlier than check-in"
+                )
 
             shift.actual_end_at = data.actual_at
             shift.check_out_method = AttendanceMethod.MANAGER
