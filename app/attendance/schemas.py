@@ -253,6 +253,21 @@ class AttendanceEventListResponse(BaseModel):
         Field(description="История событий отметок"),
     ]
 
+    total: Annotated[
+        int,
+        Field(ge=0, description="Общее количество событий"),
+    ]
+
+    limit: Annotated[
+        int,
+        Field(ge=1, le=100, description="Количество событий на странице"),
+    ]
+
+    offset: Annotated[
+        int,
+        Field(ge=0, description="Смещение относительно начала списка"),
+    ]
+
 class AttendanceSettingsOverrideCreate(BaseModel):
     date: Annotated[
         dt,
