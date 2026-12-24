@@ -922,6 +922,11 @@ class AttendanceServices:
                 AttendanceCorrectionRequest.id == request_id,
                 Employee.user_id == user_id,
             )
+            .options(
+                selectinload(
+                    AttendanceCorrectionRequest.shift
+                ).selectinload(Shift.workplace),
+            )
             .with_for_update(of=AttendanceCorrectionRequest)
         )
         correction_request = result.scalar_one_or_none()
