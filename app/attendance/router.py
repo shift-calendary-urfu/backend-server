@@ -24,6 +24,7 @@ from app.shifts.schemas import ShiftResponse
 from app.users.model import User as UserModel
 from app.attendance.services import AttendanceServices
 from app.attendance.schemas import (
+    AttendanceManagerRegisterRequest,
     AttendanceRegisterRequest,
     AttendanceSettingsOverrideCreate, 
     AttendanceSettingsOverrideResponse,
@@ -288,6 +289,61 @@ async def register_check_out(
         AttendanceAlreadyRegisteredException,
         AttendanceCheckInNotRegisteredException,
         AttendanceMethodNotAllowedException,
+        AttendanceShiftNotAvailableException,
+        AttendanceTimeNotAllowedException,
+    ) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=exc.msg,
+        ) from exc
+
+
+@attendance_router.post(
+    "/{shift_id}/manager",
+    response_model=ShiftResponse,
+    summary="Административная регистрация или корректировка отметки",
+)
+async def register_or_correct_attendance(
+    shift_id: int,
+    data: AttendanceManagerRegisterRequest,
+    current_user: UserModel = Depends(get_owner_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Зарегистрировать или скорректировать отметку сотрудника.
+    Доступно только для администраторов и владельцев.
+    """
+    service = AttendanceServices(db)
+
+    try:
+        return await service.register_or_correct_attendance(
+            shift_id=shift_id,
+            user_id=current_user.id,
+            data=data,
+        )
+    except ShiftNotFoundException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=exc.msg,
+        ) from exc
+    except EmployeeNotFoundException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=exc.msg,
+        ) from exc
+    except WorkplaceNotFoundException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=exc.msg,
+        ) from exc
+    except AttendanceAccessDeniedException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=exc.msg,
+        ) from exc
+    except (
+        AttendanceAlreadyRegisteredException,
+        AttendanceCheckInNotRegisteredException,
         AttendanceShiftNotAvailableException,
         AttendanceTimeNotAllowedException,
     ) as exc:
