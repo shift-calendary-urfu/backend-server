@@ -5,9 +5,10 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.attendance.models.attendance_correction_request import AttendanceCorrectionRequest
-from app.attendance.schemas import AttendanceCorrectionRequestCreate, AttendanceCorrectionRequestReview, AttendanceEventListResponse, AttendanceEventResponse, AttendanceManagerRegisterRequest, AttendanceSettingsOverrideCreate, AttendanceSettingsOverrideUpdate
+from app.attendance.schemas import AttendanceCorrectionRequestCreate, AttendanceCorrectionRequestReview, AttendanceEventListResponse, AttendanceEventResponse, AttendanceManagerRegisterRequest, AttendanceQRResponse, AttendanceSettingsOverrideCreate, AttendanceSettingsOverrideUpdate
 from app.core.logger import get_logger
 from app.attendance.models.attendance_settings_override import AttendanceSettingsOverride
+from app.core.utils import create_attendance_qr_token
 from app.workplaces.model import Workplace
 from app.exceptions import (
     AttendanceAccessDeniedException, 
@@ -1282,4 +1283,38 @@ class AttendanceServices:
             total=total,
             limit=limit,
             offset=offset,
+        )
+
+    async def create_workplace_qr_token(
+        self,
+        workplace_id: int,
+    ) -> AttendanceQRResponse:
+        """Создать QR-токен для рабочей точки."""
+
+        logger.info(
+            "Генерация QR-токена: workplace_id=%s",
+            workplace_id,
+        )
+
+        workplace = await self.db.scalar(
+            select(Workplace).where(
+                Workplace.id == workplace_id,
+                Workplace.is_active.is_(True),
+            )
+        )
+
+        if workplace is None:
+            raise WorkplaceNotFoundException("Workplace not found or inactive")
+
+        token, expires_at = create_attendance_qr_token(workplace_id)
+
+        logger.info(
+            "QR-токен создан: workplace_id=%s, expires_at=%s",
+            workplace_id,
+            expires_at,
+        )
+
+        return AttendanceQRResponse(
+            token=token,
+            expires_at=expires_at,
         )

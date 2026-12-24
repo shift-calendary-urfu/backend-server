@@ -33,6 +33,7 @@ from app.attendance.schemas import (
     AttendanceCorrectionRequestReview,
     AttendanceEventListResponse,
     AttendanceManagerRegisterRequest,
+    AttendanceQRResponse,
     AttendanceRegisterRequest,
     AttendanceSettingsOverrideCreate, 
     AttendanceSettingsOverrideResponse,
@@ -627,3 +628,27 @@ async def get_workplace_attendance_events(
         limit=limit,
         offset=offset,
     )
+
+
+@attendance_router.get(
+    "/workplaces/{workplace_id}/qr",
+    response_model=AttendanceQRResponse,
+)
+async def create_workplace_qr_token(
+    workplace_id: int,
+    _: UserModel = Depends(get_owner_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Получить новый QR-токен для рабочей точки."""
+
+    service = AttendanceServices(db)
+
+    try:
+        return await service.create_workplace_qr_token(
+            workplace_id=workplace_id,
+        )
+    except WorkplaceNotFoundException as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=e.msg,
+        )
