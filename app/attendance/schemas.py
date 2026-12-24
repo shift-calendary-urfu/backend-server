@@ -287,7 +287,7 @@ class AttendanceSettingsResponse(BaseModel):
 
 class AttendanceSettingsHistoryResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-    
+
     id: Annotated[
         int,
         Field(description="Идентификатор записи истории"),
@@ -331,4 +331,11 @@ class AttendanceSettingsHistoryResponse(BaseModel):
     created_at: Annotated[
         datetime,
         Field(description="Дата и время изменения настроек"),
+    ]
+
+
+class AttendanceRegisterRequest(BaseModel):
+    method: Annotated[
+        Literal["qr", "manual"],
+        Field(description="Способ регистрации отметки: qr или manual"),
     ]

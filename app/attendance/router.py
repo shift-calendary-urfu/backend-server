@@ -3,12 +3,15 @@ from datetime import date as dt
 from fastapi import APIRouter, Depends, Query, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.attendance.types import AttendanceMethod
 from app.core.database import get_db
-from app.core.security import get_owner_or_admin
-from app.exceptions import AttendanceSettingsOverrideAlreadyExistsException, AttendanceSettingsOverrideNotFoundException, InvalidAttendanceSettingsException, WorkplaceNotFoundException
+from app.core.security import get_current_user, get_owner_or_admin
+from app.exceptions import AttendanceAccessDeniedException, AttendanceAlreadyRegisteredException, AttendanceMethodNotAllowedException, AttendanceSettingsOverrideAlreadyExistsException, AttendanceSettingsOverrideNotFoundException, AttendanceShiftNotAvailableException, AttendanceTimeNotAllowedException, EmployeeNotFoundException, InvalidAttendanceSettingsException, ShiftNotFoundException, WorkplaceNotFoundException
+from app.shifts.schemas import ShiftResponse
 from app.users.model import User as UserModel
 from app.attendance.services import AttendanceServices
 from app.attendance.schemas import (
+    AttendanceRegisterRequest,
     AttendanceSettingsOverrideCreate, 
     AttendanceSettingsOverrideResponse,
     AttendanceSettingsOverrideUpdate, 
@@ -18,6 +21,11 @@ from app.attendance.schemas import (
 
 router = APIRouter(
     prefix="/workplaces/{workplace_id}/attendance/settings",
+    tags=["Attendance"],
+)
+
+attendance_router = APIRouter(
+    prefix="/attendance/shifts",
     tags=["Attendance"],
 )
 
@@ -174,5 +182,52 @@ async def get_attendance_settings_history(
     except WorkplaceNotFoundException as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+
+
+@attendance_router.post(
+    "/{shift_id}/check-in",
+    response_model=ShiftResponse,
+    summary="Зарегистрировать Check-in",
+)
+async def register_check_in(
+    shift_id: int,
+    data: AttendanceRegisterRequest,
+    current_user: UserModel = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Зарегистрировать фактическое начало своей смены."""
+    service = AttendanceServices(db)
+
+    try:
+        return await service.register_check_in(
+            shift_id=shift_id,
+            user_id=current_user.id,
+            method=AttendanceMethod(data.method),
+        )
+    except ShiftNotFoundException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except EmployeeNotFoundException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except AttendanceAccessDeniedException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
+    except (
+        AttendanceAlreadyRegisteredException,
+        AttendanceMethodNotAllowedException,
+        AttendanceShiftNotAvailableException,
+        AttendanceTimeNotAllowedException,
+    ) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
