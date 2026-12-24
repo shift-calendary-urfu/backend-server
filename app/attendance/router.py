@@ -31,6 +31,7 @@ from app.attendance.schemas import (
     AttendanceCorrectionRequestListResponse,
     AttendanceCorrectionRequestResponse,
     AttendanceCorrectionRequestReview,
+    AttendanceEventListResponse,
     AttendanceManagerRegisterRequest,
     AttendanceRegisterRequest,
     AttendanceSettingsOverrideCreate, 
@@ -565,3 +566,33 @@ async def review_correction_request(
             status_code=409,
             detail=e.msg,
         )
+
+
+@attendance_router.get(
+    "/events",
+    response_model=AttendanceEventListResponse,
+)
+async def get_my_attendance_events(
+    limit: int = Query(
+        default=20,
+        ge=1,
+        le=100,
+        description="Количество событий на странице",
+    ),
+    offset: int = Query(
+        default=0,
+        ge=0,
+        description="Смещение относительно начала списка",
+    ),
+    current_user: UserModel = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Получить историю событий посещаемости сотрудника."""
+
+    service = AttendanceServices(db)
+
+    return await service.get_my_attendance_events(
+        user_id=current_user.id,
+        limit=limit,
+        offset=offset,
+    )

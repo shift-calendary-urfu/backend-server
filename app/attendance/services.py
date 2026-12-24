@@ -5,7 +5,7 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.attendance.models.attendance_correction_request import AttendanceCorrectionRequest
-from app.attendance.schemas import AttendanceCorrectionRequestCreate, AttendanceCorrectionRequestReview, AttendanceManagerRegisterRequest, AttendanceSettingsOverrideCreate, AttendanceSettingsOverrideUpdate
+from app.attendance.schemas import AttendanceCorrectionRequestCreate, AttendanceCorrectionRequestReview, AttendanceEventListResponse, AttendanceEventResponse, AttendanceManagerRegisterRequest, AttendanceSettingsOverrideCreate, AttendanceSettingsOverrideUpdate
 from app.core.logger import get_logger
 from app.attendance.models.attendance_settings_override import AttendanceSettingsOverride
 from app.workplaces.model import Workplace
@@ -1170,3 +1170,57 @@ class AttendanceServices:
         )
 
         return correction_request
+
+
+    async def get_my_attendance_events(
+        self,
+        user_id: int,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> AttendanceEventListResponse:
+        """Получить историю событий посещаемости сотрудника."""
+
+        logger.info(
+            "Получение истории посещаемости: user_id=%s, limit=%s, offset=%s",
+            user_id,
+            limit,
+            offset,
+        )
+
+        base_query = (
+            select(AttendanceEvent)
+            .join(Shift, AttendanceEvent.shift_id == Shift.id)
+            .join(Employee, Shift.employee_id == Employee.id)
+            .where(Employee.user_id == user_id)
+        )
+
+        count_result = await self.db.execute(
+            select(func.count(AttendanceEvent.id))
+            .select_from(AttendanceEvent)
+            .join(Shift, AttendanceEvent.shift_id == Shift.id)
+            .join(Employee, Shift.employee_id == Employee.id)
+            .where(Employee.user_id == user_id)
+        )
+        total = count_result.scalar_one()
+
+        result = await self.db.execute(
+            base_query
+            .order_by(
+                AttendanceEvent.created_at.desc(),
+                AttendanceEvent.id.desc(),
+            )
+            .limit(limit)
+            .offset(offset)
+        )
+
+        events = result.scalars().all()
+
+        return AttendanceEventListResponse(
+            items=[
+                AttendanceEventResponse.model_validate(event)
+                for event in events
+            ],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
