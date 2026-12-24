@@ -7,7 +7,7 @@ from app.attendance.schemas import AttendanceSettingsOverrideCreate, AttendanceS
 from app.core.logger import get_logger
 from app.attendance.models.attendance_settings_override import AttendanceSettingsOverride
 from app.workplaces.model import Workplace
-from app.exceptions import AttendanceAccessDeniedException, AttendanceAlreadyRegisteredException, AttendanceMethodNotAllowedException, AttendanceSettingsOverrideAlreadyExistsException, AttendanceSettingsOverrideNotFoundException, AttendanceShiftNotAvailableException, AttendanceTimeNotAllowedException, EmployeeNotFoundException, InvalidAttendanceSettingsException, ShiftNotFoundException, WorkplaceNotFoundException
+from app.exceptions import AttendanceAccessDeniedException, AttendanceAlreadyRegisteredException, AttendanceCheckInNotRegisteredException, AttendanceMethodNotAllowedException, AttendanceSettingsOverrideAlreadyExistsException, AttendanceSettingsOverrideNotFoundException, AttendanceShiftNotAvailableException, AttendanceTimeNotAllowedException, EmployeeNotFoundException, InvalidAttendanceSettingsException, ShiftNotFoundException, WorkplaceNotFoundException
 from app.attendance.models.attendance_settings_history import AttendanceSettingsHistory
 from app.attendance.models.attendance_event import AttendanceEvent
 from app.attendance.types import AttendanceAction, AttendanceMethod, AttendanceType
@@ -456,6 +456,141 @@ class AttendanceServices:
 
         logger.info(
             "Check-in успешно зарегистрирован: shift_id=%s, user_id=%s",
+            shift.id,
+            user_id,
+        )
+
+        return shift
+
+
+    async def register_check_out(
+        self,
+        shift_id: int,
+        user_id: int,
+        method: AttendanceMethod,
+    ) -> Shift:
+        """
+        Зарегистрировать фактическое окончание смены сотрудника.
+        """
+        logger.info(
+            "Регистрация Check-out: shift_id=%s, user_id=%s, method=%s",
+            shift_id,
+            user_id,
+            method,
+        )
+
+        # Получаем смену с блокировкой от параллельных изменений
+        shift = await self.db.scalar(
+            select(Shift)
+            .where(Shift.id == shift_id)
+            .with_for_update()
+        )
+
+        if shift is None:
+            raise ShiftNotFoundException("Shift not found")
+
+        if not shift.is_active:
+            raise AttendanceShiftNotAvailableException(
+                "Shift is inactive"
+            )
+
+        # Проверяем сотрудника, которому принадлежит смена
+        employee = await self.db.scalar(
+            select(Employee).where(
+                Employee.id == shift.employee_id,
+                Employee.workplace_id == shift.workplace_id,
+                Employee.is_active.is_(True),
+            )
+        )
+
+        if employee is None:
+            raise EmployeeNotFoundException("Employee not found or inactive")
+
+        if employee.user_id != user_id:
+            raise AttendanceAccessDeniedException(
+                "User does not have access to this shift"
+            )
+
+        # Проверяем, что Check-out ещё не зарегистрирован
+        if shift.actual_end_at is not None:
+            raise AttendanceAlreadyRegisteredException(
+                "Check-out already registered"
+            )
+
+        if shift.status != "planned":
+            raise AttendanceShiftNotAvailableException(
+                "Shift is not planned"
+            )
+
+        # Проверяем наличие Check-in
+        if shift.actual_start_at is None:
+            raise AttendanceCheckInNotRegisteredException(
+                "Check-in is not registered"
+            )
+
+        # Проверяем разрешённый способ отметки
+        if method not in (AttendanceMethod.QR, AttendanceMethod.MANUAL):
+            raise AttendanceMethodNotAllowedException(
+                "This attendance method is not allowed"
+            )
+
+        # Получаем настройки рабочей точки на дату смены
+        qr_enabled, manual_enabled = await self.get_attendance_settings(
+            workplace_id=shift.workplace_id,
+            attendance_date=shift.date,
+        )
+
+        if method == AttendanceMethod.QR and not qr_enabled:
+            raise AttendanceMethodNotAllowedException(
+                "QR attendance is disabled"
+            )
+
+        if method == AttendanceMethod.MANUAL and not manual_enabled:
+            raise AttendanceMethodNotAllowedException(
+                "Manual attendance is disabled"
+            )
+
+        # Проверяем временное ограничение
+        now = datetime.now().astimezone()
+
+        planned_end = datetime.combine(
+            shift.date,
+            shift.end_time,
+        ).replace(tzinfo=now.tzinfo)
+
+        if now < shift.actual_start_at:
+            raise AttendanceTimeNotAllowedException(
+                "Check-out cannot be earlier than check-in"
+            )
+
+        if now < planned_end:
+            raise AttendanceTimeNotAllowedException(
+                "Check-out is allowed only after planned shift end"
+            )
+
+        # Регистрируем фактическое окончание смены
+        shift.actual_end_at = now
+        shift.check_out_method = method
+        shift.status = "completed"
+
+        event = AttendanceEvent(
+            shift_id=shift.id,
+            attendance_type=AttendanceType.CHECK_OUT,
+            action=AttendanceAction.REGISTERED,
+            old_value=None,
+            new_value=now,
+            method=method,
+            actor_id=user_id,
+            reason=None,
+        )
+
+        self.db.add(event)
+
+        await self.db.commit()
+        await self.db.refresh(shift)
+
+        logger.info(
+            "Check-out успешно зарегистрирован: shift_id=%s, user_id=%s",
             shift.id,
             user_id,
         )
