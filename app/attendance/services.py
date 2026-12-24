@@ -1,6 +1,6 @@
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -832,11 +832,30 @@ class AttendanceServices:
     async def get_my_correction_requests(
         self,
         user_id: int,
-    ) -> list[AttendanceCorrectionRequest]:
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[AttendanceCorrectionRequest], int]:
         """Получить запросы на корректировку своих смен."""
         logger.info(
-            "Получение запросов на корректировку: user_id=%s",
+            "Получение запросов на корректировку: user_id=%s, limit=%s, offset=%s",
             user_id,
+            limit,
+            offset,
+        )
+
+        total = await self.db.scalar(
+            select(func.count(AttendanceCorrectionRequest.id))
+            .join(
+                Shift,
+                AttendanceCorrectionRequest.shift_id == Shift.id,
+            )
+            .join(
+                Employee,
+                Shift.employee_id == Employee.id,
+            )
+            .where(
+                Employee.user_id == user_id,
+            )
         )
 
         result = await self.db.execute(
@@ -849,23 +868,32 @@ class AttendanceServices:
                 Employee,
                 Shift.employee_id == Employee.id,
             )
+            .options(
+                selectinload(AttendanceCorrectionRequest.reviewed_by),
+                selectinload(AttendanceCorrectionRequest.shift)
+                .selectinload(Shift.workplace),
+            )
             .where(
                 Employee.user_id == user_id,
             )
             .order_by(
                 AttendanceCorrectionRequest.created_at.desc(),
+                AttendanceCorrectionRequest.id.desc(),
             )
+            .limit(limit)
+            .offset(offset)
         )
 
         requests = list(result.scalars().all())
 
         logger.info(
-            "Получены запросы на корректировку: user_id=%s, count=%s",
+            "Получены запросы на корректировку: user_id=%s, count=%s, total=%s",
             user_id,
             len(requests),
+            total,
         )
 
-        return requests
+        return requests, total or 0
 
 
     async def cancel_correction_request(
@@ -919,3 +947,62 @@ class AttendanceServices:
         )
 
         return correction_request
+
+
+    async def get_workplace_correction_requests(
+        self,
+        workplace_id: int,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[AttendanceCorrectionRequest], int]:
+        """Получить запросы на корректировку по рабочей точке."""
+        logger.info(
+            "Получение запросов на корректировку: workplace_id=%s, limit=%s, offset=%s",
+            workplace_id,
+            limit,
+            offset,
+        )
+
+        total = await self.db.scalar(
+            select(func.count(AttendanceCorrectionRequest.id))
+            .join(
+                Shift,
+                AttendanceCorrectionRequest.shift_id == Shift.id,
+            )
+            .where(
+                Shift.workplace_id == workplace_id,
+            )
+        )
+
+        result = await self.db.execute(
+            select(AttendanceCorrectionRequest)
+            .join(
+                Shift,
+                AttendanceCorrectionRequest.shift_id == Shift.id,
+            )
+            .options(
+                selectinload(AttendanceCorrectionRequest.reviewed_by),
+                selectinload(AttendanceCorrectionRequest.shift)
+                .selectinload(Shift.workplace),
+            )
+            .where(
+                Shift.workplace_id == workplace_id,
+            )
+            .order_by(
+                AttendanceCorrectionRequest.created_at.desc(),
+                AttendanceCorrectionRequest.id.desc(),
+            )
+            .limit(limit)
+            .offset(offset)
+        )
+
+        requests = list(result.scalars().all())
+
+        logger.info(
+            "Получены запросы на корректировку: workplace_id=%s, count=%s, total=%s",
+            workplace_id,
+            len(requests),
+            total,
+        )
+
+        return requests, total or 0

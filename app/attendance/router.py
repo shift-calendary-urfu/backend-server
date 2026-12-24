@@ -405,14 +405,27 @@ async def create_correction_request(
     response_model=AttendanceCorrectionRequestListResponse,
 )
 async def get_my_correction_requests(
+    limit: int = Query(
+        default=20,
+        ge=1,
+        le=100,
+        description="Максимальное количество запросов",
+    ),
+    offset: int = Query(
+        default=0,
+        ge=0,
+        description="Количество пропущенных запросов",
+    ),
     current_user: UserModel = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Получить список своих запросов на корректировку времени."""
     service = AttendanceServices(db)
 
-    requests = await service.get_my_correction_requests(
+    requests, total = await service.get_my_correction_requests(
         user_id=current_user.id,
+        limit=limit,
+        offset=offset,
     )
 
     return AttendanceCorrectionRequestListResponse(
@@ -420,7 +433,9 @@ async def get_my_correction_requests(
             AttendanceCorrectionRequestResponse.model_validate(request)
             for request in requests
         ],
-        total=len(requests),
+        total=total,
+        limit=limit,
+        offset=offset,
     )
 
 
@@ -456,3 +471,42 @@ async def cancel_correction_request(
             status_code=status.HTTP_409_CONFLICT,
             detail=e.msg,
         )
+
+@attendance_router.get(
+    "/workplaces/{workplace_id}/correction-requests",
+    response_model=AttendanceCorrectionRequestListResponse,
+)
+async def get_workplace_correction_requests(
+    workplace_id: int,
+    limit: int = Query(
+        default=20,
+        ge=1,
+        le=100,
+        description="Максимальное количество запросов",
+    ),
+    offset: int = Query(
+        default=0,
+        ge=0,
+        description="Количество пропущенных запросов",
+    ),
+    current_user: UserModel = Depends(get_owner_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Получить запросы на корректировку по рабочей точке."""
+    service = AttendanceServices(db)
+
+    requests, total = await service.get_workplace_correction_requests(
+        workplace_id=workplace_id,
+        limit=limit,
+        offset=offset,
+    )
+
+    return AttendanceCorrectionRequestListResponse(
+        items=[
+            AttendanceCorrectionRequestResponse.model_validate(request)
+            for request in requests
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )

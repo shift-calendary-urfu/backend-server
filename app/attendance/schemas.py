@@ -173,9 +173,20 @@ class AttendanceCorrectionRequestListResponse(BaseModel):
         list[AttendanceCorrectionRequestResponse],
         Field(description="Список запросов на корректировку отметок"),
     ]
+
     total: Annotated[
         int,
-        Field(ge=0, description="Всего запросов на корректировку"),
+        Field(ge=0, description="Общее количество запросов"),
+    ]
+
+    limit: Annotated[
+        int,
+        Field(description="Максимальное количество записей на странице"),
+    ]
+
+    offset: Annotated[
+        int,
+        Field(description="Количество пропущенных записей"),
     ]
 
 class AttendanceEventResponse(BaseModel):
