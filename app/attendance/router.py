@@ -6,7 +6,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.attendance.types import AttendanceMethod
 from app.core.database import get_db
 from app.core.security import get_current_user, get_owner_or_admin
-from app.exceptions import AttendanceAccessDeniedException, AttendanceAlreadyRegisteredException, AttendanceMethodNotAllowedException, AttendanceSettingsOverrideAlreadyExistsException, AttendanceSettingsOverrideNotFoundException, AttendanceShiftNotAvailableException, AttendanceTimeNotAllowedException, EmployeeNotFoundException, InvalidAttendanceSettingsException, ShiftNotFoundException, WorkplaceNotFoundException
+from app.exceptions import (
+    AttendanceAccessDeniedException, 
+    AttendanceAlreadyRegisteredException, 
+    AttendanceCheckInNotRegisteredException, 
+    AttendanceMethodNotAllowedException, 
+    AttendanceSettingsOverrideAlreadyExistsException, 
+    AttendanceSettingsOverrideNotFoundException, 
+    AttendanceShiftNotAvailableException, 
+    AttendanceTimeNotAllowedException, 
+    EmployeeNotFoundException, 
+    InvalidAttendanceSettingsException, 
+    ShiftNotFoundException, 
+    WorkplaceNotFoundException
+)
 from app.shifts.schemas import ShiftResponse
 from app.users.model import User as UserModel
 from app.attendance.services import AttendanceServices
@@ -186,6 +199,9 @@ async def get_attendance_settings_history(
         ) from exc
 
 
+# ============= ROUTER FOR ATTENDANCE CHECKS ================
+
+
 @attendance_router.post(
     "/{shift_id}/check-in",
     response_model=ShiftResponse,
@@ -209,17 +225,17 @@ async def register_check_in(
     except ShiftNotFoundException as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
+            detail=exc.msg,
         ) from exc
     except EmployeeNotFoundException as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
+            detail=exc.msg,
         ) from exc
     except AttendanceAccessDeniedException as exc:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=str(exc),
+            detail=exc.msg,
         ) from exc
     except (
         AttendanceAlreadyRegisteredException,
@@ -229,5 +245,53 @@ async def register_check_in(
     ) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=str(exc),
+            detail=exc.msg,
+        ) from exc
+
+
+@attendance_router.post(
+    "/{shift_id}/check-out",
+    response_model=ShiftResponse,
+    summary="Зарегистрировать Check-out",
+)
+async def register_check_out(
+    shift_id: int,
+    data: AttendanceRegisterRequest,
+    current_user: UserModel = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Зарегистрировать фактическое окончание своей смены."""
+    service = AttendanceServices(db)
+
+    try:
+        return await service.register_check_out(
+            shift_id=shift_id,
+            user_id=current_user.id,
+            method=AttendanceMethod(data.method),
+        )
+    except ShiftNotFoundException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=exc.msg,
+        ) from exc
+    except EmployeeNotFoundException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=exc.msg,
+        ) from exc
+    except AttendanceAccessDeniedException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=exc.msg,
+        ) from exc
+    except (
+        AttendanceAlreadyRegisteredException,
+        AttendanceCheckInNotRegisteredException,
+        AttendanceMethodNotAllowedException,
+        AttendanceShiftNotAvailableException,
+        AttendanceTimeNotAllowedException,
+    ) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=exc.msg,
         ) from exc
