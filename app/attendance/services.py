@@ -5,7 +5,7 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.attendance.models.attendance_correction_request import AttendanceCorrectionRequest
-from app.attendance.schemas import AttendanceCorrectionRequestCreate, AttendanceManagerRegisterRequest, AttendanceSettingsOverrideCreate, AttendanceSettingsOverrideUpdate
+from app.attendance.schemas import AttendanceCorrectionRequestCreate, AttendanceCorrectionRequestReview, AttendanceManagerRegisterRequest, AttendanceSettingsOverrideCreate, AttendanceSettingsOverrideUpdate
 from app.core.logger import get_logger
 from app.attendance.models.attendance_settings_override import AttendanceSettingsOverride
 from app.workplaces.model import Workplace
@@ -1006,3 +1006,162 @@ class AttendanceServices:
         )
 
         return requests, total or 0
+
+    async def review_correction_request(
+        self,
+        request_id: int,
+        workplace_id: int,
+        user_id: int,
+        data: AttendanceCorrectionRequestReview,
+    ) -> AttendanceCorrectionRequest:
+        """Рассмотреть запрос на корректировку фактического времени смены."""
+        logger.info(
+            "Рассмотрение запроса: request_id=%s, user_id=%s, status=%s",
+            request_id,
+            user_id,
+            data.status,
+        )
+
+        # Сначала получаем идентификатор смены.
+        correction_request = await self.db.get(
+            AttendanceCorrectionRequest,
+            request_id,
+        )
+
+        if not correction_request:
+            raise AttendanceCorrectionRequestNotFoundException(
+                "Attendance correction request not found"
+            )
+
+        # Блокируем смену.
+        shift_result = await self.db.execute(
+            select(Shift)
+            .where(
+                Shift.id == correction_request.shift_id,
+                Shift.workplace_id == workplace_id,
+                Shift.is_active.is_(True),
+            )
+            .with_for_update()
+        )
+        shift = shift_result.scalar_one_or_none()
+
+        if not shift:
+            raise AttendanceCorrectionRequestNotFoundException(
+                "Attendance correction request not found"
+            )
+
+        # Блокируем запрос и повторно проверяем его статус.
+        request_result = await self.db.execute(
+            select(AttendanceCorrectionRequest)
+            .where(
+                AttendanceCorrectionRequest.id == request_id,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        correction_request = request_result.scalar_one_or_none()
+
+        if (
+            not correction_request
+            or correction_request.status != AttendanceRequestStatus.PENDING
+        ):
+            raise AttendanceCorrectionRequestNotAvailableException(
+                "Only pending requests can be reviewed"
+            )
+
+        reviewed_at = datetime.now().astimezone()
+
+        if data.status == "rejected":
+            correction_request.status = AttendanceRequestStatus.REJECTED
+            correction_request.rejection_reason = data.rejection_reason
+
+        else:
+            if shift.status == "cancelled":
+                raise AttendanceShiftNotAvailableException(
+                    "Cannot approve a request for a cancelled shift"
+                )
+
+            if data.status != "approved":
+                raise AttendanceCorrectionRequestNotAvailableException(
+                    "Invalid correction request status"
+                )
+
+            if correction_request.attendance_type == AttendanceType.CHECK_IN:
+                old_value = shift.actual_start_at
+
+                if (
+                    shift.actual_end_at is not None
+                    and correction_request.requested_at > shift.actual_end_at
+                ):
+                    raise AttendanceTimeNotAllowedException(
+                        "Check-in time cannot be later than check-out time"
+                    )
+
+                shift.actual_start_at = correction_request.requested_at
+                shift.check_in_method = AttendanceMethod.MANAGER
+
+            else:
+                if shift.actual_start_at is None:
+                    raise AttendanceCheckInNotRegisteredException(
+                        "Check-in must be registered before check-out"
+                    )
+
+                old_value = shift.actual_end_at
+
+                if correction_request.requested_at < shift.actual_start_at:
+                    raise AttendanceTimeNotAllowedException(
+                        "Check-out time cannot be earlier than check-in time"
+                    )
+
+                shift.actual_end_at = correction_request.requested_at
+                shift.check_out_method = AttendanceMethod.MANAGER
+                shift.status = "completed"
+
+            action = (
+                AttendanceAction.CORRECTED
+                if old_value is not None
+                else AttendanceAction.REGISTERED
+            )
+
+            event = AttendanceEvent(
+                shift_id=shift.id,
+                attendance_type=correction_request.attendance_type,
+                action=action,
+                old_value=old_value,
+                new_value=correction_request.requested_at,
+                method=AttendanceMethod.MANAGER,
+                actor_id=user_id,
+                reason=correction_request.reason,
+                request_id=correction_request.id,
+            )
+            self.db.add(event)
+
+            correction_request.status = AttendanceRequestStatus.APPROVED
+            correction_request.rejection_reason = None
+
+        correction_request.reviewed_by_id = user_id
+        correction_request.reviewed_at = reviewed_at
+
+        await self.db.commit()
+
+        result = await self.db.execute(
+            select(AttendanceCorrectionRequest)
+            .where(AttendanceCorrectionRequest.id == correction_request.id)
+            .options(
+                selectinload(AttendanceCorrectionRequest.reviewed_by),
+                selectinload(
+                    AttendanceCorrectionRequest.shift
+                ).selectinload(Shift.workplace),
+            )
+        )
+
+        correction_request = result.scalar_one()
+
+        logger.info(
+            "Запрос рассмотрен: request_id=%s, status=%s, user_id=%s",
+            correction_request.id,
+            correction_request.status,
+            user_id,
+        )
+
+        return correction_request

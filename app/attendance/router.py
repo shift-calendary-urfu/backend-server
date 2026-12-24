@@ -30,6 +30,7 @@ from app.attendance.schemas import (
     AttendanceCorrectionRequestCreate,
     AttendanceCorrectionRequestListResponse,
     AttendanceCorrectionRequestResponse,
+    AttendanceCorrectionRequestReview,
     AttendanceManagerRegisterRequest,
     AttendanceRegisterRequest,
     AttendanceSettingsOverrideCreate, 
@@ -448,7 +449,11 @@ async def cancel_correction_request(
     current_user: UserModel = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Отменить собственный запрос на корректировку времени."""
+    """
+    Отменить собственный запрос на корректировку времени.
+    Отмена доступна только до принятия запроса.
+    Делает сам пользователь неактивным.
+    """
     service = AttendanceServices(db)
 
     try:
@@ -510,3 +515,53 @@ async def get_workplace_correction_requests(
         limit=limit,
         offset=offset,
     )
+
+
+@attendance_router.put(
+    "/workplaces/{workplace_id}/correction-requests/{request_id}",
+    response_model=AttendanceCorrectionRequestResponse,
+)
+async def review_correction_request(
+    workplace_id: int,
+    request_id: int,
+    data: AttendanceCorrectionRequestReview,
+    current_user: UserModel = Depends(get_owner_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Одобрить или отклонить запрос на корректировку фактического времени.
+    Только администратор и владелец могут принимать решения о заявках.
+    """
+    service = AttendanceServices(db)
+
+    try:
+        correction_request = await service.review_correction_request(
+            request_id=request_id,
+            workplace_id=workplace_id,
+            user_id=current_user.id,
+            data=data,
+        )
+
+        return AttendanceCorrectionRequestResponse.model_validate(
+            correction_request
+        )
+
+    except AttendanceCorrectionRequestNotFoundException as e:
+        raise HTTPException(
+            status_code=404,
+            detail=e.msg,
+        )
+    except AttendanceCorrectionRequestNotAvailableException as e:
+        raise HTTPException(
+            status_code=409,
+            detail=e.msg,
+        )
+    except (
+        AttendanceShiftNotAvailableException,
+        AttendanceCheckInNotRegisteredException,
+        AttendanceTimeNotAllowedException,
+    ) as e:
+        raise HTTPException(
+            status_code=409,
+            detail=e.msg,
+        )
