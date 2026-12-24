@@ -3,11 +3,24 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.attendance.schemas import AttendanceSettingsOverrideCreate, AttendanceSettingsOverrideUpdate
+from app.attendance.schemas import AttendanceManagerRegisterRequest, AttendanceSettingsOverrideCreate, AttendanceSettingsOverrideUpdate
 from app.core.logger import get_logger
 from app.attendance.models.attendance_settings_override import AttendanceSettingsOverride
 from app.workplaces.model import Workplace
-from app.exceptions import AttendanceAccessDeniedException, AttendanceAlreadyRegisteredException, AttendanceCheckInNotRegisteredException, AttendanceMethodNotAllowedException, AttendanceSettingsOverrideAlreadyExistsException, AttendanceSettingsOverrideNotFoundException, AttendanceShiftNotAvailableException, AttendanceTimeNotAllowedException, EmployeeNotFoundException, InvalidAttendanceSettingsException, ShiftNotFoundException, WorkplaceNotFoundException
+from app.exceptions import (
+    AttendanceAccessDeniedException, 
+    AttendanceAlreadyRegisteredException, 
+    AttendanceCheckInNotRegisteredException, 
+    AttendanceMethodNotAllowedException, 
+    AttendanceSettingsOverrideAlreadyExistsException, 
+    AttendanceSettingsOverrideNotFoundException, 
+    AttendanceShiftNotAvailableException, 
+    AttendanceTimeNotAllowedException, 
+    EmployeeNotFoundException, 
+    InvalidAttendanceSettingsException, 
+    ShiftNotFoundException, 
+    WorkplaceNotFoundException
+)
 from app.attendance.models.attendance_settings_history import AttendanceSettingsHistory
 from app.attendance.models.attendance_event import AttendanceEvent
 from app.attendance.types import AttendanceAction, AttendanceMethod, AttendanceType
@@ -593,6 +606,123 @@ class AttendanceServices:
             "Check-out успешно зарегистрирован: shift_id=%s, user_id=%s",
             shift.id,
             user_id,
+        )
+
+        return shift
+
+
+    async def register_or_correct_attendance(
+        self,
+        shift_id: int,
+        user_id: int,
+        data: AttendanceManagerRegisterRequest,
+    ) -> Shift:
+        """Зарегистрировать или скорректировать отметку сотрудника."""
+
+        logger.info(
+            "Регистрация административной отметки: shift_id=%s, user_id=%s, type=%s",
+            shift_id,
+            user_id,
+            data.attendance_type,
+        )
+
+        result = await self.db.execute(
+            select(Shift)
+            .where(
+                Shift.id == shift_id,
+                Shift.is_active.is_(True),
+            )
+            .with_for_update()
+        )
+        shift = result.scalar_one_or_none()
+
+        if not shift:
+            raise ShiftNotFoundException("Shift not found")
+
+        employee_result = await self.db.execute(
+            select(Employee).where(
+                Employee.id == shift.employee_id,
+                Employee.workplace_id == shift.workplace_id,
+                Employee.is_active.is_(True),
+            )
+        )
+        employee = employee_result.scalar_one_or_none()
+
+        if not employee:
+            raise EmployeeNotFoundException("Employee not found or inactive")
+
+        # Проверяем права владельца или администратора рабочей точки.
+        workplace_result = await self.db.execute(
+            select(Workplace).where(
+                Workplace.id == shift.workplace_id,
+                Workplace.is_active.is_(True),
+            )
+        )
+        workplace = workplace_result.scalar_one_or_none()
+
+        if not workplace:
+            raise WorkplaceNotFoundException("Workaplce not found or inactive")
+
+        is_owner = workplace.owner_id == user_id
+
+        is_admin = await self.db.scalar(
+            select(Employee.id).where(
+                Employee.workplace_id == shift.workplace_id,
+                Employee.user_id == user_id,
+                Employee.role == "admin",
+                Employee.is_active.is_(True),
+            )
+        )
+
+        if not is_owner and not is_admin:
+            raise AttendanceAccessDeniedException(
+                "User does not have access to this shift"
+            )
+
+        if data.attendance_type == AttendanceType.CHECK_IN:
+            old_value = shift.actual_start_at
+
+            shift.actual_start_at = data.actual_at
+            shift.check_in_method = AttendanceMethod.MANAGER
+
+        else:
+            if shift.actual_start_at is None:
+                raise  AttendanceCheckInNotRegisteredException(
+                    "Check-in is not registered"
+                )
+
+            old_value = shift.actual_end_at
+
+            shift.actual_end_at = data.actual_at
+            shift.check_out_method = AttendanceMethod.MANAGER
+            shift.status = "completed"
+
+        action = (
+            AttendanceAction.CORRECTED
+            if old_value is not None
+            else AttendanceAction.REGISTERED
+        )
+
+        event = AttendanceEvent(
+            shift_id=shift.id,
+            attendance_type=data.attendance_type,
+            action=action,
+            old_value=old_value,
+            new_value=data.actual_at,
+            method=AttendanceMethod.MANAGER,
+            actor_id=user_id,
+            reason=data.reason,
+        )
+
+        self.db.add(event)
+
+        await self.db.commit()
+        await self.db.refresh(shift)
+
+        logger.info(
+            "Административная отметка сохранена: shift_id=%s, action=%s",
+            shift_id,
+            action,
         )
 
         return shift

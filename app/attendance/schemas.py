@@ -339,3 +339,29 @@ class AttendanceRegisterRequest(BaseModel):
         Literal["qr", "manual"],
         Field(description="Способ регистрации отметки: qr или manual"),
     ]
+
+class AttendanceManagerRegisterRequest(BaseModel):
+    attendance_type: Annotated[
+        AttendanceType,
+        Field(description="Тип отметки: Check-in или Check-out"),
+    ]
+
+    actual_at: Annotated[
+        datetime,
+        Field(description="Фактическое время отметки"),
+    ]
+
+    reason: Annotated[
+        str,
+        Field(min_length=1, description="Причина регистрации или корректировки"),
+    ]
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        value = value.strip()
+
+        if not value:
+            raise ValueError("Причина не может быть пустой")
+
+        return value
