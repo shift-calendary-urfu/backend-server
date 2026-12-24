@@ -13,7 +13,9 @@ from app.exceptions import (
     AttendanceAccessDeniedException, 
     AttendanceAlreadyRegisteredException, 
     AttendanceCheckInNotRegisteredException,
-    AttendanceCorrectionRequestAlreadyExistsException, 
+    AttendanceCorrectionRequestAlreadyExistsException,
+    AttendanceCorrectionRequestNotAvailableException,
+    AttendanceCorrectionRequestNotFoundException, 
     AttendanceMethodNotAllowedException, 
     AttendanceSettingsOverrideAlreadyExistsException, 
     AttendanceSettingsOverrideNotFoundException, 
@@ -864,3 +866,56 @@ class AttendanceServices:
         )
 
         return requests
+
+
+    async def cancel_correction_request(
+        self,
+        request_id: int,
+        user_id: int,
+    ) -> AttendanceCorrectionRequest:
+        """Отменить собственный запрос на корректировку."""
+        logger.info(
+            "Отмена запроса на корректировку: request_id=%s, user_id=%s",
+            request_id,
+            user_id,
+        )
+
+        result = await self.db.execute(
+            select(AttendanceCorrectionRequest)
+            .join(
+                Shift,
+                AttendanceCorrectionRequest.shift_id == Shift.id,
+            )
+            .join(
+                Employee,
+                Shift.employee_id == Employee.id,
+            )
+            .where(
+                AttendanceCorrectionRequest.id == request_id,
+                Employee.user_id == user_id,
+            )
+            .with_for_update(of=AttendanceCorrectionRequest)
+        )
+        correction_request = result.scalar_one_or_none()
+
+        if not correction_request:
+            raise AttendanceCorrectionRequestNotFoundException(
+                "Attendance correction request not found"
+            )
+
+        if correction_request.status != AttendanceRequestStatus.PENDING:
+            raise AttendanceCorrectionRequestNotAvailableException(
+                "Only pending requests can be cancelled"
+            )
+
+        correction_request.status = AttendanceRequestStatus.CANCELLED
+
+        await self.db.commit()
+        await self.db.refresh(correction_request)
+
+        logger.info(
+            "Запрос на корректировку отменён: request_id=%s",
+            correction_request.id,
+        )
+
+        return correction_request

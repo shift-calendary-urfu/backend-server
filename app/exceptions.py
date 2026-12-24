@@ -162,3 +162,14 @@ class AttendanceCorrectionRequestAlreadyExistsException(Exception):
     def __init__(self, msg: str):
         self.msg = msg
         super().__init__(self.msg)
+
+
+class AttendanceCorrectionRequestNotFoundException(Exception):
+    def __init__(self, msg: str):
+        self.msg = msg
+        super().__init__(self.msg)
+
+class AttendanceCorrectionRequestNotAvailableException(Exception):
+    def __init__(self, msg: str):
+        self.msg = msg
+        super().__init__(self.msg)

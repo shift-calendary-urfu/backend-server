@@ -10,7 +10,9 @@ from app.exceptions import (
     AttendanceAccessDeniedException, 
     AttendanceAlreadyRegisteredException, 
     AttendanceCheckInNotRegisteredException,
-    AttendanceCorrectionRequestAlreadyExistsException, 
+    AttendanceCorrectionRequestAlreadyExistsException,
+    AttendanceCorrectionRequestNotAvailableException,
+    AttendanceCorrectionRequestNotFoundException, 
     AttendanceMethodNotAllowedException, 
     AttendanceSettingsOverrideAlreadyExistsException, 
     AttendanceSettingsOverrideNotFoundException, 
@@ -420,3 +422,37 @@ async def get_my_correction_requests(
         ],
         total=len(requests),
     )
+
+
+@attendance_router.post(
+    "/correction-requests/{request_id}/cancel",
+    response_model=AttendanceCorrectionRequestResponse,
+)
+async def cancel_correction_request(
+    request_id: int,
+    current_user: UserModel = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Отменить собственный запрос на корректировку времени."""
+    service = AttendanceServices(db)
+
+    try:
+        correction_request = await service.cancel_correction_request(
+            request_id=request_id,
+            user_id=current_user.id,
+        )
+
+        return AttendanceCorrectionRequestResponse.model_validate(
+            correction_request
+        )
+
+    except AttendanceCorrectionRequestNotFoundException as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=e.msg,
+        )
+    except AttendanceCorrectionRequestNotAvailableException as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=e.msg,
+        )
