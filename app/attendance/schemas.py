@@ -444,3 +444,15 @@ class AttendanceManagerRegisterRequest(BaseModel):
             raise ValueError("Причина не может быть пустой")
 
         return value
+
+
+class AttendanceQRResponse(BaseModel):
+    token: Annotated[
+        str,
+        Field(description="Подписанный токен для QR-кода рабочей точки"),
+    ]
+
+    expires_at: Annotated[
+        datetime,
+        Field(description="Время истечения срока действия токена"),
+    ]

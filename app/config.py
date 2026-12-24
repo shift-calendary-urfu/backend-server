@@ -12,7 +12,11 @@ class Settings(BaseSettings):
     POSTGRES_DB: str = "shift_calendary_db"
 
     JWT_SECRET_KEY: str = "123456789"
-    JWT_ALGORITHM:str = "HS256"
+    JWT_ALGORITHM: str = "HS256"
+
+    ATTENDANCE_QR_SECRET_KEY: str = "123456789"
+    ATTENDANCE_QR_ALGORITHM: str = "HS256"
+    ATTENDANCE_QR_TTL_SECONDS: int = 60
 
     model_config = SettingsConfigDict(
         env_file=".env", 
