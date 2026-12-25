@@ -27,6 +27,7 @@ from app.core.excel_report import XLSX_MEDIA_TYPE
 from app.exceptions import (
     EmployeeNotFoundException,
     ShiftNotFoundException,
+    ShiftTimeConflictException,
     WorkplaceExistsException,
     WorkplaceNotFoundException,
     InvalidReportPeriodException
@@ -68,6 +69,11 @@ async def create_shift(
     except EmployeeNotFoundException as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
+            detail=e.msg
+        )
+    except ShiftTimeConflictException as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
             detail=e.msg
         )
 
@@ -340,7 +346,11 @@ async def duplicate_shifts(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=e.msg
         )
-
+    except ShiftTimeConflictException as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=e.msg
+        )
 
 @router.delete(
     "/bulk/",

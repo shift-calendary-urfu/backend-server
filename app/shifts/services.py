@@ -35,6 +35,7 @@ from app.core.excel_report import (
 from app.exceptions import (
     EmployeeNotFoundException,
     ShiftNotFoundException,
+    ShiftTimeConflictException,
     WorkplaceExistsException,
     WorkplaceNotFoundException,
     InvalidReportPeriodException
@@ -158,6 +159,47 @@ class ShiftServices:
     def __init__(self, db: AsyncSession):
         self.db = db
 
+    async def _check_shift_overlap(
+        self,
+        workplace_id: int,
+        employee_id: int,
+        date: dt.date,
+        start_time: dt.time,
+        end_time: dt.time,
+        exclude_shift_id: int | None = None,
+    ) -> None:
+        """Проверить пересечение смен сотрудника."""
+
+        query = select(ShiftModel.id).where(
+            ShiftModel.workplace_id == workplace_id,
+            ShiftModel.employee_id == employee_id,
+            ShiftModel.date == date,
+            ShiftModel.is_active,
+            ShiftModel.status != "cancelled",
+            ShiftModel.start_time < end_time,
+            ShiftModel.end_time > start_time,
+        )
+
+        if exclude_shift_id is not None:
+            query = query.where(ShiftModel.id != exclude_shift_id)
+
+        conflicting_shift_id = await self.db.scalar(query.limit(1))
+
+        if conflicting_shift_id is not None:
+            logger.warning(
+                "Обнаружено пересечение смен: "
+                "employee_id=%s, workplace_id=%s, date=%s, "
+                "conflicting_shift_id=%s",
+                employee_id,
+                workplace_id,
+                date,
+                conflicting_shift_id,
+            )
+
+            raise ShiftTimeConflictException(
+                "Время смены пересекается с другой сменой сотрудника"
+            )
+
     async def get_shift_by_id(
         self, 
         shift_id: int, 
@@ -232,6 +274,14 @@ class ShiftServices:
                 "Employee not found or not active"
             )
 
+        await self._check_shift_overlap(
+            workplace_id=workplace_id,
+            employee_id=new_shift.employee_id,
+            date=new_shift.date,
+            start_time=new_shift.start_time,
+            end_time=new_shift.end_time,
+        )
+
         shift = ShiftModel(
             workplace_id=workplace_id,
             **new_shift.model_dump(exclude_unset=True)
@@ -270,6 +320,16 @@ class ShiftServices:
             )
             raise ShiftNotFoundException(
                 "Shift not found or not active"
+            )
+
+        if shift.status != "cancelled":
+            await self._check_shift_overlap(
+                workplace_id=workplace_id,
+                employee_id=shift.employee_id,
+                date=shift.date,
+                start_time=update_shift.start_time,
+                end_time=update_shift.end_time,
+                exclude_shift_id=shift_id,
             )
 
         await self.db.execute(
@@ -502,6 +562,17 @@ class ShiftServices:
             raise ShiftNotFoundException(
                 f"Shifts not found or not active: {sorted(missing_ids)}"
             )
+
+        for i, shift in enumerate(shifts):
+            for other_shift in shifts[i + 1:]:
+                if (
+                    shift.employee_id == other_shift.employee_id
+                    and shift.start_time < other_shift.end_time
+                    and shift.end_time > other_shift.start_time
+                ):
+                    raise ShiftTimeConflictException(
+                        "Копируемые смены одного сотрудника пересекаются"
+                    )
 
         new_shifts = [
             ShiftModel(
