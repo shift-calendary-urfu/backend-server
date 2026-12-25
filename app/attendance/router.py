@@ -113,11 +113,16 @@ async def create_attendance_settings_override(
             actor_id=current_user.id,
             data=data,
         )
-    except (WorkplaceNotFoundException, AttendanceSettingsOverrideAlreadyExistsException) as e:
+    except WorkplaceNotFoundException as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=e.msg,
-        )
+        ) from e
+    except AttendanceSettingsOverrideAlreadyExistsException as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=e.msg,
+        ) from e
 
 @router.put(
     "/{override_id}",
@@ -144,7 +149,6 @@ async def update_attendance_settings_override(
             data=data,
         )
     except (WorkplaceNotFoundException, 
-            AttendanceSettingsOverrideAlreadyExistsException,
             InvalidAttendanceSettingsException) as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -679,7 +683,7 @@ async def create_workplace_qr_token(
         ) from e
 
 
-@attendance_router.get(
+@attendance_router.post(
     "/qr/resolve",
     response_model=AttendanceQRResolveResponse,
     summary="Проверить QR-код и получить смены",
