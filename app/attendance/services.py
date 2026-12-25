@@ -1375,6 +1375,8 @@ class AttendanceServices:
         if workplace is None:
             raise WorkplaceNotFoundException("Workplace not found or inactive")
 
+        today = date.today()
+
         result = await self.db.execute(
             select(Shift)
             .join(Employee, Employee.id == Shift.employee_id)
@@ -1383,7 +1385,7 @@ class AttendanceServices:
                 Employee.workplace_id == workplace_id,
                 Employee.is_active.is_(True),
                 Shift.workplace_id == workplace_id,
-                Shift.date == date.today(),
+                Shift.date == today,
                 Shift.is_active.is_(True),
             )
             .order_by(Shift.start_time)
@@ -1393,7 +1395,7 @@ class AttendanceServices:
 
         qr_enabled, _ = await self.get_attendance_settings(
             workplace_id=workplace_id,
-            attendance_date=date.today(),
+            attendance_date=today,
         )
 
         now = datetime.now().astimezone()
