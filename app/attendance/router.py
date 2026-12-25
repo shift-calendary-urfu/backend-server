@@ -666,7 +666,7 @@ async def create_workplace_qr_token(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=e.msg,
-        )
+        ) from e
 
 
 @attendance_router.get(
