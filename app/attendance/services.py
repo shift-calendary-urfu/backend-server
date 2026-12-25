@@ -559,6 +559,18 @@ class AttendanceServices:
                 "User does not have access to this shift"
             )
 
+        workplace = await self.db.scalar(
+            select(Workplace).where(
+                Workplace.id == shift.workplace_id,
+                Workplace.is_active.is_(True),
+            )
+        )
+
+        if workplace is None:
+            raise WorkplaceNotFoundException(
+                "Workplace not found or inactive"
+            )
+
         # Проверяем, что Check-out ещё не зарегистрирован
         if shift.actual_end_at is not None:
             raise AttendanceAlreadyRegisteredException(

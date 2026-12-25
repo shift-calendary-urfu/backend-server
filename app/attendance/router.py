@@ -304,6 +304,11 @@ async def register_check_out(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=exc.msg,
         ) from exc
+    except WorkplaceNotFoundException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=exc.msg,
+        ) from exc
     except AttendanceAccessDeniedException as exc:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

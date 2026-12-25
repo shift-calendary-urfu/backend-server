@@ -513,7 +513,7 @@ class AttendanceQRShiftResponse(BaseModel):
 
     available_action: Annotated[
         Literal["check_in", "check_out"] | None,
-        Field(description="Доступное действие для отметки"),
+        Field(description="Доступное действие: check_in, check_out или None, если отметка недоступна",),
     ]
 
 class AttendanceQRResolveResponse(BaseModel):
