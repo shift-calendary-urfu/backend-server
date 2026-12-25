@@ -17,7 +17,8 @@ from app.exceptions import (
     AttendanceCorrectionRequestAlreadyExistsException,
     AttendanceCorrectionRequestNotAvailableException,
     AttendanceCorrectionRequestNotFoundException, 
-    AttendanceMethodNotAllowedException, 
+    AttendanceMethodNotAllowedException,
+    AttendanceQRTokenInvalidException, 
     AttendanceSettingsOverrideAlreadyExistsException, 
     AttendanceSettingsOverrideNotFoundException, 
     AttendanceShiftNotAvailableException, 
@@ -369,6 +370,7 @@ class AttendanceServices:
         shift_id: int,
         user_id: int,
         method: AttendanceMethod,
+        qr_token: str | None = None,
     ) -> Shift:
         """
         Зарегистрировать фактическое начало смены сотрудника.
@@ -423,6 +425,20 @@ class AttendanceServices:
             raise AttendanceMethodNotAllowedException(
                 "This attendance method is not allowed"
             )
+
+        # Проверяем QR-токен и принадлежность рабочей точке
+        if method == AttendanceMethod.QR:
+            if qr_token is None:
+                raise AttendanceQRTokenInvalidException(
+                    "QR token is required"
+                )
+
+            token_workplace_id = verify_attendance_qr_token(qr_token)
+
+            if token_workplace_id != shift.workplace_id:
+                raise AttendanceQRTokenInvalidException(
+                    "QR token belongs to another workplace"
+                )
 
         # Получаем настройки рабочей точки на дату смены
         qr_enabled, manual_enabled = await self.get_attendance_settings(
@@ -487,6 +503,7 @@ class AttendanceServices:
         shift_id: int,
         user_id: int,
         method: AttendanceMethod,
+        qr_token: str | None = None,
     ) -> Shift:
         """
         Зарегистрировать фактическое окончание смены сотрудника.
@@ -552,6 +569,20 @@ class AttendanceServices:
             raise AttendanceMethodNotAllowedException(
                 "This attendance method is not allowed"
             )
+
+        # Проверяем QR-токен и принадлежность рабочей точке
+        if method == AttendanceMethod.QR:
+            if qr_token is None:
+                raise AttendanceQRTokenInvalidException(
+                    "QR token is required"
+                )
+
+            token_workplace_id = verify_attendance_qr_token(qr_token)
+
+            if token_workplace_id != shift.workplace_id:
+                raise AttendanceQRTokenInvalidException(
+                    "QR token belongs to another workplace"
+                )
 
         # Получаем настройки рабочей точки на дату смены
         qr_enabled, manual_enabled = await self.get_attendance_settings(
@@ -1360,17 +1391,36 @@ class AttendanceServices:
 
         shifts = result.scalars().all()
 
+        qr_enabled, _ = await self.get_attendance_settings(
+            workplace_id=workplace_id,
+            attendance_date=date.today(),
+        )
+
+        now = datetime.now().astimezone()
+
         shift_responses = []
 
         for shift in shifts:
-            if shift.status == "cancelled":
-                available_action = None
-            elif shift.actual_start_at is None:
-                available_action = "check_in"
-            elif shift.actual_end_at is None:
-                available_action = "check_out"
-            else:
-                available_action = None
+            available_action = None
+
+            if qr_enabled and shift.status == "planned":
+                planned_start = datetime.combine(
+                    shift.date,
+                    shift.start_time,
+                ).replace(tzinfo=now.tzinfo)
+
+                planned_end = datetime.combine(
+                    shift.date,
+                    shift.end_time,
+                ).replace(tzinfo=now.tzinfo)
+
+                if shift.actual_start_at is None:
+                    if now >= planned_start - timedelta(minutes=30):
+                        available_action = "check_in"
+
+                elif shift.actual_end_at is None:
+                    if now >= planned_end:
+                        available_action = "check_out"
 
             shift_responses.append(
                 AttendanceQRShiftResponse(

@@ -234,6 +234,7 @@ async def register_check_in(
             shift_id=shift_id,
             user_id=current_user.id,
             method=AttendanceMethod(data.method),
+            qr_token=data.qr_token,
         )
     except ShiftNotFoundException as exc:
         raise HTTPException(
@@ -248,6 +249,11 @@ async def register_check_in(
     except AttendanceAccessDeniedException as exc:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
+            detail=exc.msg,
+        ) from exc
+    except AttendanceQRTokenInvalidException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
             detail=exc.msg,
         ) from exc
     except (
@@ -281,6 +287,7 @@ async def register_check_out(
             shift_id=shift_id,
             user_id=current_user.id,
             method=AttendanceMethod(data.method),
+            qr_token=data.qr_token,
         )
     except ShiftNotFoundException as exc:
         raise HTTPException(
@@ -295,6 +302,11 @@ async def register_check_out(
     except AttendanceAccessDeniedException as exc:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
+            detail=exc.msg,
+        ) from exc
+    except AttendanceQRTokenInvalidException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
             detail=exc.msg,
         ) from exc
     except (
@@ -660,6 +672,7 @@ async def create_workplace_qr_token(
 @attendance_router.get(
     "/qr/resolve",
     response_model=AttendanceQRResolveResponse,
+    summary="Проверить QR-код и получить смены",
 )
 async def resolve_attendance_qr(
     data: AttendanceQRResolveRequest,

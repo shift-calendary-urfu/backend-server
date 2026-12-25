@@ -416,8 +416,27 @@ class AttendanceSettingsHistoryResponse(BaseModel):
 class AttendanceRegisterRequest(BaseModel):
     method: Annotated[
         Literal["qr", "manual"],
-        Field(description="Способ регистрации отметки: qr или manual"),
+        Field(description="Способ регистрации фактического времени"),
     ]
+
+    qr_token: Annotated[
+        str | None,
+        Field(
+            default=None,
+            min_length=1,
+            description="QR-токен рабочей точки",
+        ),
+    ]
+
+    @model_validator(mode="after")
+    def validate_qr_token(self):
+        if self.method == "qr" and not self.qr_token:
+            raise ValueError("Для отметки через QR необходимо передать токен")
+
+        if self.method == "manual" and self.qr_token is not None:
+            raise ValueError("При ручной отметке QR-токен не используется")
+
+        return self
 
 class AttendanceManagerRegisterRequest(BaseModel):
     attendance_type: Annotated[
