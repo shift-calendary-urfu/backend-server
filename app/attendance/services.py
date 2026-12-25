@@ -866,6 +866,26 @@ class AttendanceServices:
                 "Attendance correction request already exists"
             )
 
+        if data.attendance_type == AttendanceType.CHECK_IN:
+            if (
+                shift.actual_end_at is not None
+                and data.requested_at > shift.actual_end_at
+            ):
+                raise AttendanceTimeNotAllowedException(
+                    "Check-in cannot be later than the registered check-out"
+                )
+
+        else:
+            if shift.actual_start_at is None:
+                raise AttendanceCheckInNotRegisteredException(
+                    "Check-in is not registered"
+                )
+
+            if data.requested_at < shift.actual_start_at:
+                raise AttendanceTimeNotAllowedException(
+                    "Check-out cannot be earlier than check-in"
+                )
+
         correction_request = AttendanceCorrectionRequest(
             shift_id=shift.id,
             attendance_type=data.attendance_type,
