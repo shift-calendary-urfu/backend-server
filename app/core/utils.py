@@ -41,8 +41,10 @@ def verify_attendance_qr_token(token: str) -> int:
             settings.ATTENDANCE_QR_SECRET_KEY,
             algorithms=[settings.ATTENDANCE_QR_ALGORITHM],
         )
-    except jwt.InvalidTokenError:
-        raise AttendanceQRTokenInvalidException("QR token not found")
+    except jwt.InvalidTokenError as e:
+        raise AttendanceQRTokenInvalidException(
+            "QR token invalid or expired"
+        ) from e
 
     workplace_id = payload.get("workplace_id")
 
