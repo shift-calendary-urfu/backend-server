@@ -181,12 +181,12 @@ class AttendanceCorrectionRequestListResponse(BaseModel):
 
     limit: Annotated[
         int,
-        Field(description="Максимальное количество записей на странице"),
+        Field(ge=0, description="Максимальное количество записей на странице"),
     ]
 
     offset: Annotated[
         int,
-        Field(description="Количество пропущенных записей"),
+        Field(ge=0, description="Количество пропущенных записей"),
     ]
 
 class AttendanceEventResponse(BaseModel):
