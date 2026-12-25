@@ -381,6 +381,11 @@ class ShiftServices:
                 "Shift not found or not active"
             )
 
+        if shift.actual_start_at is not None or shift.actual_end_at is not None:
+            raise AttendanceAlreadyRegisteredException(
+                "Нельзя удалить смену с зарегистрированными отметками посещаемости"
+            )
+
         shift.is_active = False
 
         await self.db.commit()
@@ -396,12 +401,30 @@ class ShiftServices:
         date: dt.date,
         workplace_id: int,
     ) -> None:
+        shift_with_attendance = await self.db.scalar(
+            select(ShiftModel.id).where(
+                ShiftModel.date == date,
+                ShiftModel.workplace_id == workplace_id,
+                ShiftModel.is_active.is_(True),
+                (
+                    ShiftModel.actual_start_at.is_not(None)
+                    | ShiftModel.actual_end_at.is_not(None)
+                ),
+            ).limit(1)
+        )
+
+        if shift_with_attendance is not None:
+            raise AttendanceAlreadyRegisteredException(
+                "Нельзя удалить смены за дату, если хотя бы одна из них "
+                "имеет зарегистрированные отметки посещаемости"
+            )
+
         result = await self.db.execute(
             update(ShiftModel)
             .where(
                 ShiftModel.date == date,
                 ShiftModel.workplace_id == workplace_id,
-                ShiftModel.is_active,
+                ShiftModel.is_active.is_(True),
             )
             .values(is_active=False)
             .returning(ShiftModel.id)
@@ -409,20 +432,21 @@ class ShiftServices:
 
         if not result.scalars().all():
             logger.warning(
-                "Смены не найдены или не активны, date=%s, workplace_id=%s", 
-                date, workplace_id
+                "Смены не найдены или не активны, date=%s, workplace_id=%s",
+                date,
+                workplace_id,
             )
             raise ShiftNotFoundException(
                 f"Shifts not found or not active on this date={date}"
             )
 
         await self.db.commit()
-        
-        logger.info(
-            "Смены удалены успешно, date=%s, workplace_id=%s", 
-            date, workplace_id
-        )
 
+        logger.info(
+            "Смены удалены успешно, date=%s, workplace_id=%s",
+            date,
+            workplace_id,
+        )
 
     async def get_shifts_by_date(
         self,
@@ -638,7 +662,6 @@ class ShiftServices:
                 "Workplace ID: %s",
                 delete_data.workplace_id,
             )
-
             raise WorkplaceNotFoundException(
                 "Рабочая точка не найдена"
             )
@@ -649,9 +672,26 @@ class ShiftServices:
                 "Workplace ID: %s",
                 delete_data.workplace_id,
             )
-
             raise WorkplaceExistsException(
                 "Рабочая точка неактивна"
+            )
+
+        shift_with_attendance = await self.db.scalar(
+            select(ShiftModel.id).where(
+                ShiftModel.workplace_id == delete_data.workplace_id,
+                ShiftModel.id.in_(delete_data.ids_to_delete),
+                ShiftModel.is_active.is_(True),
+                (
+                    ShiftModel.actual_start_at.is_not(None)
+                    | ShiftModel.actual_end_at.is_not(None)
+                ),
+            ).limit(1)
+        )
+
+        if shift_with_attendance is not None:
+            raise AttendanceAlreadyRegisteredException(
+                "Нельзя удалить выбранные смены, если хотя бы одна из них "
+                "имеет зарегистрированные отметки посещаемости"
             )
 
         result = await self.db.execute(

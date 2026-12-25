@@ -162,6 +162,11 @@ async def delete_shift_by_id(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=e.msg
         )
+    except AttendanceAlreadyRegisteredException as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=e.msg
+        )
 
 
 @router.delete(
@@ -196,6 +201,11 @@ async def delete_shifts_by_date(
     except ShiftNotFoundException as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
+            detail=e.msg
+        )
+    except AttendanceAlreadyRegisteredException as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
             detail=e.msg
         )
 
@@ -389,10 +399,14 @@ async def delete_shifts(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=e.msg,
         )
-
     except WorkplaceExistsException as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
+            detail=e.msg,
+        )
+    except AttendanceAlreadyRegisteredException as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
             detail=e.msg,
         )
 
