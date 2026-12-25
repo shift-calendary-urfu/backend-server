@@ -348,8 +348,14 @@ class AttendanceServices:
         if workplace is None:
             raise WorkplaceNotFoundException("Workplace not found or inactive")
 
-        query = select(AttendanceSettingsHistory).where(
-            AttendanceSettingsHistory.workplace_id == workplace_id,
+        query = (
+            select(AttendanceSettingsHistory)
+            .options(
+                selectinload(AttendanceSettingsHistory.actor),
+            )
+            .where(
+                AttendanceSettingsHistory.workplace_id == workplace_id,
+            )
         )
 
         if attendance_date is not None:

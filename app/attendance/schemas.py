@@ -383,6 +383,10 @@ class AttendanceSettingsHistoryResponse(BaseModel):
         int,
         Field(description="Идентификатор пользователя, изменившего настройки"),
     ]
+    actor: Annotated[
+        UserShortResponse,
+        Field(description="Пользователь, выполнивший действие"),
+    ]
     date: Annotated[
         dt,
         Field(description="Дата, для которой изменялись настройки"),

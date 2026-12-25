@@ -10,10 +10,16 @@ from sqlalchemy import (
     CheckConstraint,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
 
+#==============
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.users.model import User
+#=============
 
 class AttendanceSettingsHistory(Base):
     __tablename__ = "attendance_settings_history"
@@ -50,7 +56,10 @@ class AttendanceSettingsHistory(Base):
         nullable=False,
         index=True,
     )
-
+    actor: Mapped["User"] = relationship(
+        "User",
+        foreign_keys=[actor_id],
+    )
     date: Mapped[dt] = mapped_column(
         Date,
         nullable=False,
