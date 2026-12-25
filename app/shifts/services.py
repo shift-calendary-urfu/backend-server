@@ -33,6 +33,7 @@ from app.core.excel_report import (
 )
 
 from app.exceptions import (
+    AttendanceAlreadyRegisteredException,
     EmployeeNotFoundException,
     ShiftNotFoundException,
     ShiftTimeConflictException,
@@ -320,6 +321,11 @@ class ShiftServices:
             )
             raise ShiftNotFoundException(
                 "Shift not found or not active"
+            )
+
+        if shift.actual_start_at is not None or shift.actual_end_at is not None:
+            raise AttendanceAlreadyRegisteredException(
+                "Нельзя изменить время смены после регистрации посещаемости"
             )
 
         if shift.status != "cancelled":

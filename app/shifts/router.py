@@ -25,6 +25,7 @@ from app.core.security import get_current_user, get_owner_or_admin, get_owner_or
 from app.core.excel_report import XLSX_MEDIA_TYPE
 
 from app.exceptions import (
+    AttendanceAlreadyRegisteredException,
     EmployeeNotFoundException,
     ShiftNotFoundException,
     ShiftTimeConflictException,
@@ -112,7 +113,17 @@ async def update_shift(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=e.msg
-        )
+        ) from e
+    except AttendanceAlreadyRegisteredException as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=e.msg
+        ) from e
+    except ShiftTimeConflictException as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=e.msg
+        ) from e
 
 
 
