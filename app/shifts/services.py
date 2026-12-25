@@ -834,7 +834,7 @@ class ShiftServices:
                 ShiftModel.workplace_id == workplace_id,
                 ShiftModel.date >= period_start,
                 ShiftModel.date <= period_end,
-                ShiftModel.status != "cancelled",
+                ShiftModel.status == "completed",
                 ShiftModel.is_active,
             )
         )).all()
