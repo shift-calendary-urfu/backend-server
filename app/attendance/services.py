@@ -218,6 +218,7 @@ class AttendanceServices:
                 AttendanceSettingsOverride.id == override_id,
                 AttendanceSettingsOverride.workplace_id == workplace_id,
             )
+            .with_for_update()
         )
 
         if override is None:
@@ -301,6 +302,7 @@ class AttendanceServices:
                 AttendanceSettingsOverride.id == override_id,
                 AttendanceSettingsOverride.workplace_id == workplace_id,
             )
+            .with_for_update()
         )
 
         if override is None:
