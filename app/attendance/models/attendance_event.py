@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, date as dt
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
@@ -26,6 +26,7 @@ from app.attendance.types import (
 if TYPE_CHECKING:
     from app.shifts.model import Shift
     from app.users.model import User
+    from app.workplaces.model import Workplace
     from app.attendance.models.attendance_correction_request import AttendanceCorrectionRequest
 # ===============
 
@@ -122,3 +123,11 @@ class AttendanceEvent(Base):
         "AttendanceCorrectionRequest",
         foreign_keys=[request_id],
     )
+
+    @property
+    def date(self) -> dt:
+        return self.shift.date
+
+    @property
+    def workplace(self) -> Workplace:
+        return self.shift.workplace

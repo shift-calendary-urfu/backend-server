@@ -1291,6 +1291,8 @@ class AttendanceServices:
             base_query
             .options(
                 selectinload(AttendanceEvent.actor),
+                selectinload(AttendanceEvent.shift)
+                    .selectinload(Shift.workplace),
             )
             .order_by(
                 AttendanceEvent.created_at.desc(),
@@ -1347,6 +1349,8 @@ class AttendanceServices:
             base_query
             .options(
                 selectinload(AttendanceEvent.actor),
+                selectinload(AttendanceEvent.shift)
+                    .selectinload(Shift.workplace),
             )
             .order_by(
                 AttendanceEvent.created_at.desc(),

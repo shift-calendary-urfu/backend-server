@@ -201,6 +201,15 @@ class AttendanceEventResponse(BaseModel):
         int,
         Field(description="Идентификатор смены"),
     ]
+    date: Annotated[
+        dt,
+        Field(description="Дата смены"),
+    ]
+
+    workplace: Annotated[
+        WorkplaceShortResponse,
+        Field(description="Рабочая точка, на которой произошла отметка"),
+    ]
 
     attendance_type: Annotated[
         AttendanceType,
