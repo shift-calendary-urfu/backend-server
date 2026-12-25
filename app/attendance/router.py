@@ -13,7 +13,8 @@ from app.exceptions import (
     AttendanceCorrectionRequestAlreadyExistsException,
     AttendanceCorrectionRequestNotAvailableException,
     AttendanceCorrectionRequestNotFoundException, 
-    AttendanceMethodNotAllowedException, 
+    AttendanceMethodNotAllowedException,
+    AttendanceQRTokenInvalidException, 
     AttendanceSettingsOverrideAlreadyExistsException, 
     AttendanceSettingsOverrideNotFoundException, 
     AttendanceShiftNotAvailableException, 
@@ -33,6 +34,8 @@ from app.attendance.schemas import (
     AttendanceCorrectionRequestReview,
     AttendanceEventListResponse,
     AttendanceManagerRegisterRequest,
+    AttendanceQRResolveRequest,
+    AttendanceQRResolveResponse,
     AttendanceQRResponse,
     AttendanceRegisterRequest,
     AttendanceSettingsOverrideCreate, 
@@ -646,6 +649,36 @@ async def create_workplace_qr_token(
     try:
         return await service.create_workplace_qr_token(
             workplace_id=workplace_id,
+        )
+    except WorkplaceNotFoundException as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=e.msg,
+        )
+
+
+@attendance_router.get(
+    "/qr/resolve",
+    response_model=AttendanceQRResolveResponse,
+)
+async def resolve_attendance_qr(
+    data: AttendanceQRResolveRequest,
+    current_user: UserModel = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Проверить QR-код и получить смены для отметки."""
+
+    service = AttendanceServices(db)
+
+    try:
+        return await service.resolve_attendance_qr(
+            token=data.token,
+            user_id=current_user.id,
+        )
+    except AttendanceQRTokenInvalidException as e:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=e.msg,
         )
     except WorkplaceNotFoundException as e:
         raise HTTPException(

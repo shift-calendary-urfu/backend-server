@@ -1,4 +1,4 @@
-from datetime import datetime, date as dt
+from datetime import datetime, date as dt, time
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -455,4 +455,69 @@ class AttendanceQRResponse(BaseModel):
     expires_at: Annotated[
         datetime,
         Field(description="Время истечения срока действия токена"),
+    ]
+
+class AttendanceQRShiftResponse(BaseModel):
+    """Смена, доступная для отметки через QR-код."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: Annotated[
+        int,
+        Field(description="ID смены"),
+    ]
+
+    date: Annotated[
+        dt,
+        Field(description="Дата смены"),
+    ]
+
+    start_time: Annotated[
+        time,
+        Field(description="Плановое начало смены"),
+    ]
+
+    end_time: Annotated[
+        time,
+        Field(description="Плановое окончание смены"),
+    ]
+
+    actual_start_at: Annotated[
+        datetime | None,
+        Field(description="Фактическое начало смены"),
+    ]
+
+    actual_end_at: Annotated[
+        datetime | None,
+        Field(description="Фактическое окончание смены"),
+    ]
+
+    available_action: Annotated[
+        Literal["check_in", "check_out"] | None,
+        Field(description="Доступное действие для отметки"),
+    ]
+
+class AttendanceQRResolveResponse(BaseModel):
+    """Смены сотрудника, найденные по QR-коду."""
+
+    workplace_id: Annotated[
+        int,
+        Field(description="ID рабочей точки"),
+    ]
+
+    shifts: Annotated[
+        list[AttendanceQRShiftResponse],
+        Field(description="Список смен, доступных для отметки"),
+    ]
+
+
+class AttendanceQRResolveRequest(BaseModel):
+    """Запрос на проверку QR-токена."""
+
+    token: Annotated[
+        str,
+        Field(
+            min_length=1,
+            description="QR-токен рабочей точки",
+        ),
     ]

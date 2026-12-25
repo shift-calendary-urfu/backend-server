@@ -5,10 +5,10 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.attendance.models.attendance_correction_request import AttendanceCorrectionRequest
-from app.attendance.schemas import AttendanceCorrectionRequestCreate, AttendanceCorrectionRequestReview, AttendanceEventListResponse, AttendanceEventResponse, AttendanceManagerRegisterRequest, AttendanceQRResponse, AttendanceSettingsOverrideCreate, AttendanceSettingsOverrideUpdate
+from app.attendance.schemas import AttendanceCorrectionRequestCreate, AttendanceCorrectionRequestReview, AttendanceEventListResponse, AttendanceEventResponse, AttendanceManagerRegisterRequest, AttendanceQRResolveResponse, AttendanceQRResponse, AttendanceQRShiftResponse, AttendanceSettingsOverrideCreate, AttendanceSettingsOverrideUpdate
 from app.core.logger import get_logger
 from app.attendance.models.attendance_settings_override import AttendanceSettingsOverride
-from app.core.utils import create_attendance_qr_token
+from app.core.utils import create_attendance_qr_token, verify_attendance_qr_token
 from app.workplaces.model import Workplace
 from app.exceptions import (
     AttendanceAccessDeniedException, 
@@ -1317,4 +1317,82 @@ class AttendanceServices:
         return AttendanceQRResponse(
             token=token,
             expires_at=expires_at,
+        )
+
+
+    async def resolve_attendance_qr(
+        self,
+        token: str,
+        user_id: int,
+    ) -> AttendanceQRResolveResponse:
+        """Найти смены сотрудника после сканирования QR-кода."""
+
+        logger.info(
+            "Обработка QR-сканирования: user_id=%s",
+            user_id,
+        )
+
+        workplace_id = verify_attendance_qr_token(token)
+
+        workplace = await self.db.scalar(
+            select(Workplace).where(
+                Workplace.id == workplace_id,
+                Workplace.is_active.is_(True),
+            )
+        )
+
+        if workplace is None:
+            raise WorkplaceNotFoundException("Workplace not found or inactive")
+
+        result = await self.db.execute(
+            select(Shift)
+            .join(Employee, Employee.id == Shift.employee_id)
+            .where(
+                Employee.user_id == user_id,
+                Employee.workplace_id == workplace_id,
+                Employee.is_active.is_(True),
+                Shift.workplace_id == workplace_id,
+                Shift.date == date.today(),
+                Shift.is_active.is_(True),
+            )
+            .order_by(Shift.start_time)
+        )
+
+        shifts = result.scalars().all()
+
+        shift_responses = []
+
+        for shift in shifts:
+            if shift.status == "cancelled":
+                available_action = None
+            elif shift.actual_start_at is None:
+                available_action = "check_in"
+            elif shift.actual_end_at is None:
+                available_action = "check_out"
+            else:
+                available_action = None
+
+            shift_responses.append(
+                AttendanceQRShiftResponse(
+                    id=shift.id,
+                    date=shift.date,
+                    start_time=shift.start_time,
+                    end_time=shift.end_time,
+                    actual_start_at=shift.actual_start_at,
+                    actual_end_at=shift.actual_end_at,
+                    available_action=available_action,
+                )
+            )
+
+        logger.info(
+            "QR-сканирование обработано: user_id=%s, "
+            "workplace_id=%s, shifts_count=%s",
+            user_id,
+            workplace_id,
+            len(shift_responses),
+        )
+
+        return AttendanceQRResolveResponse(
+            workplace_id=workplace_id,
+            shifts=shift_responses,
         )
