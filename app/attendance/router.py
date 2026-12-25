@@ -692,9 +692,9 @@ async def resolve_attendance_qr(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=e.msg,
-        )
+        ) from e
     except WorkplaceNotFoundException as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=e.msg,
-        )
+        ) from e
