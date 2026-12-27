@@ -266,6 +266,19 @@ class MyCalendarShiftResponse(BaseModel):
         description="Описание смены",
     )]
 
+    actual_start_at: Annotated[datetime | None, Field(
+        description="Актуальное время начала смены",
+    )]
+    actual_end_at: Annotated[datetime | None, Field(
+        description="Актуальное время начала смены",
+    )]
+    check_in_method: Annotated[str | None, Field(
+        description="Описание смены",
+    )]
+    check_out_method: Annotated[str | None, Field(
+        description="Описание смены",
+    )]
+
     workplace: MyCalendarWorkplaceResponse
 
     model_config = ConfigDict(from_attributes=True)
