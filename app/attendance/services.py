@@ -126,6 +126,47 @@ class AttendanceServices:
 
         return workplace.qr_enabled, workplace.manual_enabled
 
+    async def get_attendance_settings_overrides(
+        self,
+        workplace_id: int,
+        date_from: date,
+        date_to: date,
+    ) -> list[AttendanceSettingsOverride]:
+        """Получить индивидуальные настройки за период."""
+        logger.info(
+            "Получение индивидуальных настроек посещаемости: "
+            "workplace_id=%s, date_from=%s, date_to=%s",
+            workplace_id,
+            date_from,
+            date_to,
+        )
+
+        if date_from > date_to:
+            raise InvalidAttendanceSettingsException(
+                "Начальная дата периода не может быть позже конечной."
+            )
+
+        workplace = await self.db.scalar(
+            select(Workplace).where(
+                Workplace.id == workplace_id,
+                Workplace.is_active,
+            )
+        )
+        if workplace is None:
+            raise WorkplaceNotFoundException("Workplace not found or inactive")
+
+        result = await self.db.scalars(
+            select(AttendanceSettingsOverride)
+            .where(
+                AttendanceSettingsOverride.workplace_id == workplace_id,
+                AttendanceSettingsOverride.date >= date_from,
+                AttendanceSettingsOverride.date <= date_to,
+            )
+            .order_by(AttendanceSettingsOverride.date)
+        )
+
+        return list(result.all())
+
     async def create_attendance_settings_override(
         self,
         workplace_id: int,

@@ -91,7 +91,6 @@ async def get_attendance_settings(
             detail=e.msg,
         )
 
-
 @router.post(
         "", 
         response_model=AttendanceSettingsOverrideResponse,
@@ -190,6 +189,44 @@ async def delete_attendance_settings_override(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=exc.msg,
+        )
+
+
+@router.get(
+    "/overrides",
+    response_model=list[AttendanceSettingsOverrideResponse],
+)
+async def get_attendance_settings_overrides(
+    workplace_id: int,
+    date_from: dt = Query(
+        ...,
+        description="Начальная дата периода (включительно)",
+    ),
+    date_to: dt = Query(
+        ...,
+        description="Конечная дата периода (включительно)",
+    ),
+    _: UserModel = Depends(get_owner_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Получить индивидуальные настройки посещаемости за период."""
+    service = AttendanceServices(db)
+
+    try:
+        return await service.get_attendance_settings_overrides(
+            workplace_id=workplace_id,
+            date_from=date_from,
+            date_to=date_to,
+        )
+    except WorkplaceNotFoundException as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=e.msg,
+        )
+    except InvalidAttendanceSettingsException as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=e.msg,
         )
 
 
