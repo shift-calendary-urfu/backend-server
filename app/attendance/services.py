@@ -1477,7 +1477,10 @@ class AttendanceServices:
                         available_action = "check_in"
 
                 elif shift.actual_end_at is None:
-                    if now >= planned_end:
+                    if (
+                        now >= planned_end
+                        and now >= shift.actual_start_at
+                    ):
                         available_action = "check_out"
 
             shift_responses.append(
