@@ -221,17 +221,19 @@ class ShiftServices:
                 ShiftModel.is_active
             )
         )
+        
+        row = result.one_or_none()
 
-        shift, first_name, second_name, third_name = result.one()
-
-        if not shift:
+        if row is None:
             logger.warning(
-                "Смена не найдена или не активна, shift_id=%s", 
+                "Смена не найдена или не активна, shift_id=%s",
                 shift_id
             )
             raise ShiftNotFoundException(
                 "Shift not found or not active"
             )
+
+        shift, first_name, second_name, third_name = row
 
         return ShiftResponse(
             id=shift.id,

@@ -25,6 +25,7 @@ from app.exceptions import (
     WorkplaceNotFoundException
 )
 from app.shifts.schemas import ShiftResponse
+from app.shifts.services import ShiftServices
 from app.users.model import User as UserModel
 from app.attendance.services import AttendanceServices
 from app.attendance.schemas import (
@@ -242,11 +243,18 @@ async def register_check_in(
     service = AttendanceServices(db)
 
     try:
-        return await service.register_check_in(
+        shift = await service.register_check_in(
             shift_id=shift_id,
             user_id=current_user.id,
             method=AttendanceMethod(data.method),
             qr_token=data.qr_token,
+        )
+
+        shift_service = ShiftServices(db)
+
+        return await shift_service.get_shift_by_id(
+            shift_id=shift.id,
+            workplace_id=shift.workplace_id,
         )
     except ShiftNotFoundException as exc:
         raise HTTPException(
@@ -300,11 +308,18 @@ async def register_check_out(
     service = AttendanceServices(db)
 
     try:
-        return await service.register_check_out(
+        shift = await service.register_check_out(
             shift_id=shift_id,
             user_id=current_user.id,
             method=AttendanceMethod(data.method),
             qr_token=data.qr_token,
+        )
+
+        shift_service = ShiftServices(db)
+
+        return await shift_service.get_shift_by_id(
+            shift_id=shift.id,
+            workplace_id=shift.workplace_id,
         )
     except ShiftNotFoundException as exc:
         raise HTTPException(
@@ -362,10 +377,17 @@ async def register_or_correct_attendance(
     service = AttendanceServices(db)
 
     try:
-        return await service.register_or_correct_attendance(
+        shift = await service.register_or_correct_attendance(
             shift_id=shift_id,
             user_id=current_user.id,
             data=data,
+        )
+
+        shift_service = ShiftServices(db)
+
+        return await shift_service.get_shift_by_id(
+            shift_id=shift.id,
+            workplace_id=shift.workplace_id,
         )
     except ShiftNotFoundException as exc:
         raise HTTPException(
