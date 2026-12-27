@@ -129,5 +129,5 @@ class AttendanceEvent(Base):
         return self.shift.date
 
     @property
-    def workplace(self) -> Workplace:
+    def workplace(self) -> 'Workplace':
         return self.shift.workplace
