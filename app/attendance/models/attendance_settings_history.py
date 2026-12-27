@@ -60,9 +60,9 @@ class AttendanceSettingsHistory(Base):
         "User",
         foreign_keys=[actor_id],
     )
-    date: Mapped[dt] = mapped_column(
+    date: Mapped[dt | None] = mapped_column(
         Date,
-        nullable=False,
+        nullable=True,
     )
 
     action: Mapped[str] = mapped_column(
