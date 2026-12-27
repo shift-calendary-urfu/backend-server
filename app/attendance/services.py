@@ -1356,6 +1356,9 @@ class AttendanceServices:
                 selectinload(AttendanceEvent.actor),
                 selectinload(AttendanceEvent.shift)
                     .selectinload(Shift.workplace),
+                selectinload(AttendanceEvent.shift)
+                    .selectinload(Shift.employee)
+                    .selectinload(Employee.user),
             )
             .order_by(
                 AttendanceEvent.created_at.desc(),
@@ -1423,6 +1426,9 @@ class AttendanceServices:
                 selectinload(AttendanceEvent.actor),
                 selectinload(AttendanceEvent.shift)
                     .selectinload(Shift.workplace),
+                selectinload(AttendanceEvent.shift)
+                    .selectinload(Shift.employee)
+                    .selectinload(Employee.user),
             )
             .order_by(
                 AttendanceEvent.created_at.desc(),

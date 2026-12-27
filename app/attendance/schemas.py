@@ -264,6 +264,14 @@ class AttendanceEventResponse(BaseModel):
             description="Рабочая точка",
         ),
     ]
+    
+    employee: Annotated[
+        UserShortResponse,
+        Field(
+            validation_alias=AliasPath("shift", "employee", "user"),
+            description="Сотрудник, чью смену затронуло событие",
+        ),
+    ]
 
     attendance_type: Annotated[
         AttendanceType,
