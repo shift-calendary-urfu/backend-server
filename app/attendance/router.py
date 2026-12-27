@@ -469,6 +469,11 @@ async def create_correction_request(
     response_model=AttendanceCorrectionRequestListResponse,
 )
 async def get_my_correction_requests(
+    workplace_id: int | None = Query(
+        default=None,
+        ge=1,
+        description="Фильтр по рабочей точке",
+    ),
     limit: int = Query(
         default=20,
         ge=1,
@@ -484,10 +489,12 @@ async def get_my_correction_requests(
     db: AsyncSession = Depends(get_db),
 ):
     """Получить список своих запросов на корректировку времени."""
+
     service = AttendanceServices(db)
 
     requests, total = await service.get_my_correction_requests(
         user_id=current_user.id,
+        workplace_id=workplace_id,
         limit=limit,
         offset=offset,
     )
@@ -634,6 +641,11 @@ async def review_correction_request(
     response_model=AttendanceEventListResponse,
 )
 async def get_my_attendance_events(
+    workplace_id: int | None = Query(
+        default=None,
+        ge=1,
+        description="Фильтр по рабочей точке",
+    ),
     limit: int = Query(
         default=20,
         ge=1,
@@ -654,6 +666,7 @@ async def get_my_attendance_events(
 
     return await service.get_my_attendance_events(
         user_id=current_user.id,
+        workplace_id=workplace_id,
         limit=limit,
         offset=offset,
     )

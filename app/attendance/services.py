@@ -927,19 +927,32 @@ class AttendanceServices:
         return correction_request
 
 
+    
     async def get_my_correction_requests(
         self,
         user_id: int,
+        workplace_id: int | None = None,
         limit: int = 20,
         offset: int = 0,
     ) -> tuple[list[AttendanceCorrectionRequest], int]:
         """Получить запросы на корректировку своих смен."""
         logger.info(
-            "Получение запросов на корректировку: user_id=%s, limit=%s, offset=%s",
+            "Получение запросов на корректировку: "
+            "user_id=%s, workplace_id=%s, limit=%s, offset=%s",
             user_id,
+            workplace_id,
             limit,
             offset,
         )
+
+        conditions = [
+            Employee.user_id == user_id,
+        ]
+
+        if workplace_id is not None:
+            conditions.append(
+                Shift.workplace_id == workplace_id,
+            )
 
         total = await self.db.scalar(
             select(func.count(AttendanceCorrectionRequest.id))
@@ -951,9 +964,7 @@ class AttendanceServices:
                 Employee,
                 Shift.employee_id == Employee.id,
             )
-            .where(
-                Employee.user_id == user_id,
-            )
+            .where(*conditions)
         )
 
         result = await self.db.execute(
@@ -975,9 +986,7 @@ class AttendanceServices:
                     AttendanceCorrectionRequest.shift
                 ).selectinload(Shift.employee).selectinload(Employee.user),
             )
-            .where(
-                Employee.user_id == user_id,
-            )
+            .where(*conditions)
             .order_by(
                 AttendanceCorrectionRequest.created_at.desc(),
                 AttendanceCorrectionRequest.id.desc(),
@@ -989,13 +998,16 @@ class AttendanceServices:
         requests = list(result.scalars().all())
 
         logger.info(
-            "Получены запросы на корректировку: user_id=%s, count=%s, total=%s",
+            "Получены запросы на корректировку: "
+            "user_id=%s, workplace_id=%s, count=%s, total=%s",
             user_id,
+            workplace_id,
             len(requests),
             total,
         )
 
         return requests, total or 0
+
 
 
     async def cancel_correction_request(
@@ -1293,28 +1305,39 @@ class AttendanceServices:
         )
 
         return correction_request
-
-
+    
     async def get_my_attendance_events(
         self,
         user_id: int,
+        workplace_id: int | None = None,
         limit: int = 20,
         offset: int = 0,
     ) -> AttendanceEventListResponse:
         """Получить историю событий посещаемости сотрудника."""
 
         logger.info(
-            "Получение истории посещаемости: user_id=%s, limit=%s, offset=%s",
+            "Получение истории посещаемости: "
+            "user_id=%s, workplace_id=%s, limit=%s, offset=%s",
             user_id,
+            workplace_id,
             limit,
             offset,
         )
+
+        conditions = [
+            Employee.user_id == user_id,
+        ]
+
+        if workplace_id is not None:
+            conditions.append(
+                Shift.workplace_id == workplace_id,
+            )
 
         base_query = (
             select(AttendanceEvent)
             .join(Shift, AttendanceEvent.shift_id == Shift.id)
             .join(Employee, Shift.employee_id == Employee.id)
-            .where(Employee.user_id == user_id)
+            .where(*conditions)
         )
 
         count_result = await self.db.execute(
@@ -1322,8 +1345,9 @@ class AttendanceServices:
             .select_from(AttendanceEvent)
             .join(Shift, AttendanceEvent.shift_id == Shift.id)
             .join(Employee, Shift.employee_id == Employee.id)
-            .where(Employee.user_id == user_id)
+            .where(*conditions)
         )
+
         total = count_result.scalar_one()
 
         result = await self.db.execute(
@@ -1342,6 +1366,15 @@ class AttendanceServices:
         )
 
         events = result.scalars().all()
+
+        logger.info(
+            "Получена история посещаемости: "
+            "user_id=%s, workplace_id=%s, count=%s, total=%s",
+            user_id,
+            workplace_id,
+            len(events),
+            total,
+        )
 
         return AttendanceEventListResponse(
             items=[
