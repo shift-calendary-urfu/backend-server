@@ -451,7 +451,7 @@ class AttendanceSettingsHistoryResponse(BaseModel):
         Field(description="Пользователь, выполнивший действие"),
     ]
     date: Annotated[
-        dt,
+        dt | None,
         Field(description="Дата, для которой изменялись настройки"),
     ]
     action: Annotated[

@@ -2,6 +2,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, with_loader_criteria
 from sqlalchemy import select, or_, update
 
+from app.attendance.services import AttendanceServices
 from app.users.model import User as UserModel
 
 from app.workplaces.model import Workplace as WorkplaceModel
@@ -151,48 +152,78 @@ class WorkplaceServices:
 
     async def update_workplace(
         self,
+        actor_id: int,
         workplace_id: int,
         workplace_data: WorkplaceUpdate,
     ):
         logger.info("Обновление точки: workplace_id=%s", workplace_id)
 
-        result = await self.db.scalar(
-            select(WorkplaceModel)
-            .where(WorkplaceModel.id == workplace_id,
-                   WorkplaceModel.is_active
-                   )
+        workplace = await self.db.scalar(
+            select(WorkplaceModel).where(
+                WorkplaceModel.id == workplace_id,
+                WorkplaceModel.is_active.is_(True),
+            )
         )
 
-        if result is None:
-            logger.warning("Точка для обновления не найдена: workplace_id=%s", workplace_id)
+        if workplace is None:
+            logger.warning(
+                "Точка для обновления не найдена: workplace_id=%s",
+                workplace_id,
+            )
             raise WorkplaceNotFoundException(
                 "Рабочая точка не найдена"
             )
 
         update_data = workplace_data.model_dump(exclude_unset=True)
 
-        qr_enabled = update_data.get("qr_enabled", result.qr_enabled)
-        manual_enabled = update_data.get("manual_enabled", result.manual_enabled)
+        # Сохраняем старые настройки посещаемости
+        old_qr_enabled = workplace.qr_enabled
+        old_manual_enabled = workplace.manual_enabled
 
-        if not qr_enabled and not manual_enabled:
+        # Определяем новые настройки
+        new_qr_enabled = update_data.get("qr_enabled", old_qr_enabled)
+        new_manual_enabled = update_data.get(
+            "manual_enabled",
+            old_manual_enabled,
+        )
+
+        if not new_qr_enabled and not new_manual_enabled:
             raise InvalidAttendanceSettingsException(
                 "Один из методов отметки должен быть включен."
             )
 
-        await self.db.execute(
-            update(WorkplaceModel)
-            .where(WorkplaceModel.id == workplace_id)
-            .values(**update_data)
+        # Проверяем, изменились ли настройки посещаемости
+        attendance_settings_changed = (
+            old_qr_enabled != new_qr_enabled
+            or old_manual_enabled != new_manual_enabled
         )
 
+        # Обновляем ORM-объект
+        for field, value in update_data.items():
+            setattr(workplace, field, value)
+
+        if attendance_settings_changed:
+            AttendanceServices(self.db)._add_settings_history(
+                workplace_id=workplace_id,
+                actor_id=actor_id,
+                action="updated",
+                attendance_date=None,
+                old_qr_enabled=old_qr_enabled,
+                new_qr_enabled=new_qr_enabled,
+                old_manual_enabled=old_manual_enabled,
+                new_manual_enabled=new_manual_enabled,
+            )
+
         await self.db.commit()
+        await self.db.refresh(workplace)
 
         logger.info(
             "Точка обновлена: workplace_id=%s, поля=%s",
-            workplace_id, list(update_data.keys())
+            workplace_id,
+            list(update_data.keys()),
         )
 
-        return result
+        return workplace
 
 
     async def delete_workplace(

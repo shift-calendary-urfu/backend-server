@@ -103,7 +103,7 @@ async def update_workplace(
     workplace_id: int,
     workplace_data: WorkplaceUpdate,
     db: AsyncSession = Depends(get_db),
-    _: UserModel = Depends(get_current_owner),
+    actor: UserModel = Depends(get_current_owner),
 ):
     """
     Обновление данных по рабочей точки.
@@ -111,7 +111,11 @@ async def update_workplace(
     """
     try:
         services = WorkplaceServices(db)
-        return await services.update_workplace(workplace_id, workplace_data)
+        return await services.update_workplace(
+            actor.id,
+            workplace_id, 
+            workplace_data
+        )
     except WorkplaceNotFoundException as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

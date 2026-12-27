@@ -46,7 +46,7 @@ class AttendanceServices:
         workplace_id: int,
         actor_id: int,
         action: str,
-        attendance_date: date,
+        attendance_date: date | None,
         old_qr_enabled: bool | None,
         new_qr_enabled: bool | None,
         old_manual_enabled: bool | None,
