@@ -2,6 +2,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy import select, update
 
+from app.attendance.models.attendance_settings_override import AttendanceSettingsOverride
 from app.shifts.schemas import (
     MyCalendarResponse,
     MyCalendarShiftResponse,
@@ -221,7 +222,7 @@ class ShiftServices:
                 ShiftModel.is_active
             )
         )
-        
+
         row = result.one_or_none()
 
         if row is None:
@@ -720,57 +721,109 @@ class ShiftServices:
 
         return deleted_count
 
-    async def get_my_calendar(
-        self,
-        user_id: int,
-        start_date: dt.date,
-        days: int,
-    ) -> MyCalendarResponse:
-        end_date = start_date + dt.timedelta(days=days)
+async def get_my_calendar(
+    self,
+    user_id: int,
+    start_date: dt.date,
+    days: int,
+) -> MyCalendarResponse:
+    end_date = start_date + dt.timedelta(days=days)
 
-        result = await self.db.execute(
-            select(ShiftModel)
-            .join(
-                EmployeeModel,
-                ShiftModel.employee_id == EmployeeModel.id,
-            )
-            .join(
-                WorkplaceModel,
-                ShiftModel.workplace_id == WorkplaceModel.id,
-            )
-            .options(joinedload(ShiftModel.workplace))
-            .where(
-                EmployeeModel.user_id == user_id,
-                EmployeeModel.is_active.is_(True),
-                WorkplaceModel.is_active.is_(True),
-                ShiftModel.is_active.is_(True),
-                ShiftModel.date >= start_date,
-                ShiftModel.date < end_date,
-            )
-            .order_by(
-                ShiftModel.date,
-                ShiftModel.start_time,
-            )
+    result = await self.db.execute(
+        select(ShiftModel)
+        .join(
+            EmployeeModel,
+            ShiftModel.employee_id == EmployeeModel.id,
+        )
+        .join(
+            WorkplaceModel,
+            ShiftModel.workplace_id == WorkplaceModel.id,
+        )
+        .options(joinedload(ShiftModel.workplace))
+        .where(
+            EmployeeModel.user_id == user_id,
+            EmployeeModel.is_active.is_(True),
+            WorkplaceModel.is_active.is_(True),
+            ShiftModel.is_active.is_(True),
+            ShiftModel.date >= start_date,
+            ShiftModel.date < end_date,
+        )
+        .order_by(
+            ShiftModel.date,
+            ShiftModel.start_time,
+        )
+    )
+
+    shifts = result.scalars().all()
+
+    workplace_ids = {
+        shift.workplace_id
+        for shift in shifts
+    }
+
+    result = await self.db.execute(
+        select(AttendanceSettingsOverride)
+        .where(
+            AttendanceSettingsOverride.workplace_id.in_(
+                workplace_ids
+            ),
+            AttendanceSettingsOverride.date >= start_date,
+            AttendanceSettingsOverride.date < end_date,
+        )
+    )
+
+    overrides = result.scalars().all()
+
+    overrides_map = {
+        (override.workplace_id, override.date): override
+        for override in overrides
+    }
+
+    calendar_shifts = []
+
+    for shift in shifts:
+        override = overrides_map.get(
+            (shift.workplace_id, shift.date)
         )
 
-        shifts = result.scalars().all()
-
-        logger.info(
-            "Личный календарь пользователя %s получен. "
-            "Период: %s — %s. Количество смен: %s",
-            user_id,
-            start_date,
-            end_date - dt.timedelta(days=1),
-            len(shifts),
+        settings = (
+            override
+            if override is not None
+            else shift.workplace
         )
 
+        shift_data = {
+            "id": shift.id,
+            "date": shift.date,
+            "start_time": shift.start_time,
+            "end_time": shift.end_time,
+            "status": shift.status,
+            "notes": shift.notes,
+            "actual_start_at": shift.actual_start_at,
+            "actual_end_at": shift.actual_end_at,
+            "check_in_method": shift.check_in_method,
+            "check_out_method": shift.check_out_method,
+            "workplace": shift.workplace,
+            "qr_enabled": settings.qr_enabled,
+            "manual_enabled": settings.manual_enabled,
+        }
 
-        return MyCalendarResponse(
-            shifts=[
-                MyCalendarShiftResponse.model_validate(shift)
-                for shift in shifts
-            ]
+        calendar_shifts.append(
+            MyCalendarShiftResponse.model_validate(shift_data)
         )
+
+    logger.info(
+        "Личный календарь пользователя %s получен. "
+        "Период: %s — %s. Количество смен: %s",
+        user_id,
+        start_date,
+        end_date - dt.timedelta(days=1),
+        len(shifts),
+    )
+
+    return MyCalendarResponse(
+        shifts=calendar_shifts
+    )
 
 
     async def get_calendar_report(

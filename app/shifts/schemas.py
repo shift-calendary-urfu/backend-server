@@ -270,13 +270,21 @@ class MyCalendarShiftResponse(BaseModel):
         description="Актуальное время начала смены",
     )]
     actual_end_at: Annotated[datetime | None, Field(
-        description="Актуальное время начала смены",
+        description="Актуальное время окончания смены",
     )]
     check_in_method: Annotated[str | None, Field(
-        description="Описание смены",
+        description="Метод отметки прихода на смену",
     )]
     check_out_method: Annotated[str | None, Field(
-        description="Описание смены",
+        description="Метод отметки ухода со смены",
+    )]
+
+    qr_enabled: Annotated[bool, Field(
+        description="Разрешена отметка по QR-коду",
+    )]
+
+    manual_enabled: Annotated[bool, Field(
+        description="Разрешена ручная отметка",
     )]
 
     workplace: MyCalendarWorkplaceResponse
