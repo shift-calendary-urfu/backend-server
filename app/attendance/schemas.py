@@ -1,7 +1,7 @@
 from datetime import datetime, date as dt, time
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AliasPath, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.attendance.types import (
     AttendanceAction,
@@ -115,6 +115,54 @@ class AttendanceCorrectionRequestResponse(BaseModel):
         Field(description="Идентификатор смены"),
     ]
 
+    shift_date: Annotated[
+        dt,
+        Field(
+            validation_alias=AliasPath("shift", "date"),
+            description="Дата смены",
+        ),
+    ]
+
+    start_time: Annotated[
+        time,
+        Field(
+            validation_alias=AliasPath("shift", "start_time"),
+            description="Плановое начало смены",
+        ),
+    ]
+
+    end_time: Annotated[
+        time,
+        Field(
+            validation_alias=AliasPath("shift", "end_time"),
+            description="Плановое окончание смены",
+        ),
+    ]
+
+    actual_start_at: Annotated[
+        datetime | None,
+        Field(
+            validation_alias=AliasPath("shift", "actual_start_at"),
+            description="Фактическое начало смены",
+        ),
+    ]
+
+    actual_end_at: Annotated[
+        datetime | None,
+        Field(
+            validation_alias=AliasPath("shift", "actual_end_at"),
+            description="Фактическое окончание смены",
+        ),
+    ]
+
+    employee: Annotated[
+        UserShortResponse,
+        Field(
+            validation_alias=AliasPath("shift", "employee", "user"),
+            description="Сотрудник, отправивший запрос",
+        ),
+    ]
+
     attendance_type: Annotated[
         AttendanceType,
         Field(description="Тип отметки"),
@@ -142,7 +190,10 @@ class AttendanceCorrectionRequestResponse(BaseModel):
 
     workplace: Annotated[
         WorkplaceShortResponse,
-        Field(description="Рабочая точка, к которой относится запрос"),
+        Field(
+            validation_alias=AliasPath("shift", "workplace"),
+            description="Рабочая точка",
+        ),
     ]
 
     reviewed_at: Annotated[
@@ -208,7 +259,10 @@ class AttendanceEventResponse(BaseModel):
 
     workplace: Annotated[
         WorkplaceShortResponse,
-        Field(description="Рабочая точка, на которой произошла отметка"),
+        Field(
+            validation_alias=AliasPath("shift", "workplace"),
+            description="Рабочая точка",
+        ),
     ]
 
     attendance_type: Annotated[
@@ -463,19 +517,9 @@ class AttendanceManagerRegisterRequest(BaseModel):
     ]
 
     reason: Annotated[
-        str,
-        Field(min_length=1, description="Причина регистрации или корректировки"),
+        str | None,
+        Field(default=None, min_length=1, description="Причина регистрации или корректировки"),
     ]
-
-    @field_validator("reason")
-    @classmethod
-    def validate_reason(cls, value: str) -> str:
-        value = value.strip()
-
-        if not value:
-            raise ValueError("Причина не может быть пустой")
-
-        return value
 
 
 class AttendanceQRResponse(BaseModel):

@@ -902,7 +902,21 @@ class AttendanceServices:
 
         self.db.add(correction_request)
         await self.db.commit()
-        await self.db.refresh(correction_request)
+        result = await self.db.execute(
+            select(AttendanceCorrectionRequest)
+            .where(AttendanceCorrectionRequest.id == correction_request.id)
+            .options(
+                selectinload(AttendanceCorrectionRequest.reviewed_by),
+                selectinload(
+                    AttendanceCorrectionRequest.shift
+                ).selectinload(Shift.workplace),
+                selectinload(
+                    AttendanceCorrectionRequest.shift
+                ).selectinload(Shift.employee).selectinload(Employee.user),
+            )
+        )
+
+        correction_request = result.scalar_one()
 
         logger.info(
             "Создан запрос на корректировку: request_id=%s, shift_id=%s",
@@ -954,8 +968,12 @@ class AttendanceServices:
             )
             .options(
                 selectinload(AttendanceCorrectionRequest.reviewed_by),
-                selectinload(AttendanceCorrectionRequest.shift)
-                .selectinload(Shift.workplace),
+                selectinload(
+                    AttendanceCorrectionRequest.shift
+                ).selectinload(Shift.workplace),
+                selectinload(
+                    AttendanceCorrectionRequest.shift
+                ).selectinload(Shift.employee).selectinload(Employee.user),
             )
             .where(
                 Employee.user_id == user_id,
@@ -1028,7 +1046,21 @@ class AttendanceServices:
         correction_request.status = AttendanceRequestStatus.CANCELLED
 
         await self.db.commit()
-        await self.db.refresh(correction_request)
+        result = await self.db.execute(
+            select(AttendanceCorrectionRequest)
+            .where(AttendanceCorrectionRequest.id == request_id)
+            .options(
+                selectinload(AttendanceCorrectionRequest.reviewed_by),
+                selectinload(
+                    AttendanceCorrectionRequest.shift
+                ).selectinload(Shift.workplace),
+                selectinload(
+                    AttendanceCorrectionRequest.shift
+                ).selectinload(Shift.employee).selectinload(Employee.user),
+            )
+        )
+
+        correction_request = result.scalar_one()
 
         logger.info(
             "Запрос на корректировку отменён: request_id=%s",
@@ -1071,8 +1103,12 @@ class AttendanceServices:
             )
             .options(
                 selectinload(AttendanceCorrectionRequest.reviewed_by),
-                selectinload(AttendanceCorrectionRequest.shift)
-                .selectinload(Shift.workplace),
+                selectinload(
+                    AttendanceCorrectionRequest.shift
+                ).selectinload(Shift.workplace),
+                selectinload(
+                    AttendanceCorrectionRequest.shift
+                ).selectinload(Shift.employee).selectinload(Employee.user),
             )
             .where(
                 Shift.workplace_id == workplace_id,
@@ -1241,6 +1277,9 @@ class AttendanceServices:
                 selectinload(
                     AttendanceCorrectionRequest.shift
                 ).selectinload(Shift.workplace),
+                selectinload(
+                    AttendanceCorrectionRequest.shift
+                ).selectinload(Shift.employee).selectinload(Employee.user),
             )
         )
 

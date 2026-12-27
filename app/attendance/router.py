@@ -148,16 +148,24 @@ async def update_attendance_settings_override(
             actor_id=current_user.id,
             data=data,
         )
-    except (WorkplaceNotFoundException, 
-            InvalidAttendanceSettingsException) as e:
+    except (
+        WorkplaceNotFoundException,
+        AttendanceSettingsOverrideNotFoundException,
+    ) as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=e.msg,
-        ) 
+        )
+    except InvalidAttendanceSettingsException as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=e.msg,
+        )
 
 
 @router.delete(
     "/{override_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
 )
 async def delete_attendance_settings_override(
     workplace_id: int,
@@ -425,6 +433,8 @@ async def create_correction_request(
     except (
         AttendanceShiftNotAvailableException,
         AttendanceCorrectionRequestAlreadyExistsException,
+        AttendanceTimeNotAllowedException,
+        AttendanceCheckInNotRegisteredException,
     ) as e:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -482,8 +492,7 @@ async def cancel_correction_request(
 ):
     """
     Отменить собственный запрос на корректировку времени.
-    Отмена доступна только до принятия запроса.
-    Делает сам пользователь неактивным.
+    Отмена доступна только для запросов со статусом PENDING.
     """
     service = AttendanceServices(db)
 
